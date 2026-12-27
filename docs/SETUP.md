@@ -60,3 +60,20 @@ $py = (Resolve-Path .\.venv\Scripts\python.exe).Path
 ```
 
 [Сценарий](../lab/verification-1227/freefall-tuning/context/cold/compute/actual.py) проверяет выбранный профиль, при необходимости загружает его, ждёт охлаждения и делает пять запросов с отключённым кэшем. Он остановится при занятом сервере, неверном профиле, несоответствии контрольного ответа или превышении времени охлаждения. Если модель уже загружена, строка load отсутствует. Сравнивайте столбцы TTFT, prefill, cached и total с [протоколом](../measurements/compute.txt).
+
+## Окно чата и управление виджетом
+
+Команда `& $py qwen4-upgrade/strata_ui.py` открывает [приложение](../qwen4-upgrade/strata_ui.py) в [Chrome](https://www.google.com/chrome/) или [Edge](https://www.microsoft.com/edge). Оно подключается к запущенной службе либо запускает собственный сервер в том же окружении Python. Закрытие окна не останавливает общий сервер.
+
+[Виджет на C#](../scripts/StrataOrb.cs) следит за курсором. Щелчок по сфере вызывает прыжок, двойной щелчок по заголовку переключает компактный режим. Окно можно перетаскивать. Enter отправляет сообщение, Shift+Enter вставляет перенос, Esc скрывает окно. Для отдельного значка запустите собранный StrataOrb.exe и закрепите его через контекстное меню панели задач. Ярлык с путями исходного компьютера в репозиторий не входит.
+
+## Что проверено через MCP
+
+На стенде [каталог инструментов](http://127.0.0.1:18080/mcp) показал 43 локальных инструмента, 21 инструмент PyCharm и 9 инструментов Freefall. Для другой версии набор может отличаться.
+
+| Интеграция | Выполненная проверка |
+| --- | --- |
+| [PyCharm MCP](https://www.jetbrains.com/help/pycharm/mcp-server.html) | Через [адаптер](../qwen4-upgrade/strata/4gbVramStrata-v0.2.0-windows-x64/serve/ide_tools.py) прочитаны модули проекта и текст strata_ui.py. Проверка get_file_problems вернула пустой список ошибок этого файла. [Сценарий проверки](../lab/verification-1227/freefall-tuning/verify_ide.py) требует настройки пути проекта. |
+| [Freefall](https://github.com/walidboulanouar/freefall/releases) | Через stdio проверены tools/list и вызов freefall_tasks. [Проверка](../lab/verification-1227/freefall-tuning/check_freefall_stdio.py) и [пример настроек](../config/freefall.toml). При обработке снимка экрана сервер переключается на обычную Qwen с проектором и оставляет этот профиль активным. |
+
+См. [обзор источников](SOURCES.md) и [время выполнения](PERFORMANCE.md).

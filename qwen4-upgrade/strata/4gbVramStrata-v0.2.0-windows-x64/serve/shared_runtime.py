@@ -101,7 +101,7 @@ class SharedEngine:
         profile = self.profiles[key]
         weights = HOME / profile['weights']
         if not ENGINE.is_file() or not weights.is_file():
-            raise FileNotFoundError('Проверьте наличие llama-server и весов на F:')
+            raise FileNotFoundError(f'Отсутствует файл {ENGINE if not ENGINE.is_file() else weights}')
         self.stop()
         self.selected = key
         self.state = 'loading'

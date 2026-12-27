@@ -12,7 +12,7 @@ import urllib.request
 
 WORK = Path(__file__).resolve().parent
 ROOT = WORK / "strata" / "4gbVramStrata-v0.2.0-windows-x64"
-CONFIG = Path("F:/LocalAI/config/strata-models.json")
+CONFIG = WORK.parent / "config" / "strata-models.json"
 URL = "http://127.0.0.1:18080"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -20,7 +20,7 @@ NEW_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 START_TIMEOUT = 600
 
 
-SERVER_PYTHON = Path("C:/Python314/python.exe")
+SERVER_PYTHON = Path(sys.executable)
 
 
 def server_command():
@@ -31,7 +31,7 @@ def server_command():
 def browser_command(executable):
     return [
         str(executable),
-        "--user-data-dir=F:\\LocalAI\\strata-ui-profile",
+        "--user-data-dir=" + str(WORK.parent / "strata-ui-profile"),
         "--no-first-run",
         "--no-default-browser-check",
         "--app=" + URL,
@@ -58,10 +58,10 @@ def ready():
 
 def server_environment():
     env = os.environ.copy()
-    env["STRATA_CONFIG_HOME"] = r"F:\LocalAI\config"
-    env["HF_HOME"] = r"F:\LocalAI\cache\huggingface"
+    env["STRATA_CONFIG_HOME"] = str(CONFIG.parent)
+    env["HF_HOME"] = str(WORK.parent / "cache" / "huggingface")
     env["STRATA_BACKEND"] = "shared"
-    cuda_bin = r"F:\LocalAI\qwen4-upgrade\cuda-toolkit-flat\bin"
+    cuda_bin = str(WORK / "staging" / "cuda-runtime")
     env["PATH"] = cuda_bin + os.pathsep + env.get("PATH", "")
     return env
 
