@@ -1,0 +1,121 @@
+{
+  "skills": [
+    {
+      "id": "development",
+      "role": "code",
+      "title": "Системная разработка и отладка",
+      "version": 1,
+      "keywords": ["ошибка", "код", "тест", "отлад", "программир", "bug", "debug"],
+      "instructions_file": "development.md",
+      "capabilities": ["project_files", "search_text", "run_tests"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "superpowers: systematic-debugging, test-driven-development, verification-before-completion",
+      "test_prompt": "ошибка",
+      "default": false
+    },
+    {
+      "id": "security",
+      "role": "cyber",
+      "title": "Аудит кибербезопасности",
+      "version": 1,
+      "keywords": ["уязвим", "безопас", "секрет", "инцидент", "owasp", "security"],
+      "instructions_file": "security.md",
+      "capabilities": ["project_files", "search_text", "run_tests"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "security-review",
+      "test_prompt": "уязвимость",
+      "default": false
+    },
+    {
+      "id": "architecture",
+      "role": "design",
+      "title": "Архитектура и схемы",
+      "version": 1,
+      "keywords": ["архитектур", "схема", "компонент", "поток данных", "sequence", "dataflow"],
+      "instructions_file": "architecture.md",
+      "capabilities": ["project_files", "search_text", "vision"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "archify",
+      "test_prompt": "архитектура",
+      "default": false
+    },
+    {
+      "id": "documents",
+      "role": "business",
+      "title": "Документы и таблицы",
+      "version": 1,
+      "keywords": ["документ", "word", "excel", "pdf", "презента", "таблиц", "docx", "xlsx"],
+      "instructions_file": "documents.md",
+      "capabilities": ["documents_io", "project_files"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "kimi-word, kimi-excel, kimi-pdf",
+      "test_prompt": "pdf",
+      "default": false
+    },
+    {
+      "id": "research",
+      "role": "auto",
+      "title": "Исследование и проверка фактов",
+      "version": 1,
+      "keywords": ["исслед", "источник", "факт", "проверь информацию", "research", "evidence"],
+      "instructions_file": "research.md",
+      "capabilities": ["web_reader", "memory_search"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "deep-research",
+      "test_prompt": "источник",
+      "default": false
+    },
+    {
+      "id": "design",
+      "role": "design",
+      "title": "Визуальный дизайн",
+      "version": 1,
+      "keywords": ["дизайн", "интерфейс", "макет", "типограф", "постер", "инфограф"],
+      "instructions_file": "design.md",
+      "capabilities": ["vision", "documents_io"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "kimi-design",
+      "test_prompt": "дизайн",
+      "default": false
+    },
+    {
+      "id": "media",
+      "role": "design",
+      "title": "Обработка медиа",
+      "version": 1,
+      "keywords": ["изображен", "видео", "аудио", "кадр", "ffmpeg", "mp4", "wav"],
+      "instructions_file": "media.md",
+      "capabilities": ["media_edit", "media_gen", "video_audio"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "ffmpeg-skill",
+      "test_prompt": "видео",
+      "default": false
+    },
+    {
+      "id": "business",
+      "role": "business",
+      "title": "Деловая переписка",
+      "version": 1,
+      "keywords": ["письмо", "редактир", "делов", "резюме", "адресат", "текст"],
+      "instructions_file": "business.md",
+      "capabilities": ["documents_io"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "kimi-word и существующая роль QwenLocal business",
+      "test_prompt": "письмо",
+      "default": false
+    },
+    {
+      "id": "project",
+      "role": "auto",
+      "title": "Проектная работа и память",
+      "version": 1,
+      "keywords": ["проект", "файл", "память", "продолж", "рабочая папка"],
+      "instructions_file": "project.md",
+      "capabilities": ["project_files", "memory_search", "run_tests"],
+      "fallback": "Дай проверяемые инструкции или попроси доступный локальный инструмент; не заявляй выполненное действие.",
+      "source": "QwenLocal project agent, superpowers verification-before-completion",
+      "test_prompt": "проект",
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# Windows x64. Core server, widget integration and desktop tests
+pywin32
+Pillow
+jinja2
+jsonschema
+referencing
+psutil
+defusedxml
+lxml
+# Document and media adapters
+python-docx
+openpyxl
+xlrd
+pypdf
+PyMuPDF
+reportlab
+matplotlib
+imageio-ffmpeg

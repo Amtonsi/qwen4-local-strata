@@ -1,0 +1,11 @@
+max_edge = 768
+fps = 2.0
+dry_run = true
+confirmations = true
+provider = "ollama:freefall"
+decider = "local"
+data_dir = "F:\\LocalAI\\FreefallData"
+stt_language = "ru"
+
+[base_urls]
+ollama = "http://127.0.0.1:18080/v1"

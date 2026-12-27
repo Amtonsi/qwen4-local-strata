@@ -1,0 +1,86 @@
+[
+  {
+    "case": "none-warm-cp0",
+    "model": "qwen4-heretic",
+    "test": "shortmayak",
+    "ttft": 1.622,
+    "end": 1.977,
+    "prompt": 132,
+    "cached": 0,
+    "pms": 1606,
+    "tps": 8.4,
+    "gpu": [
+      90,
+      2695,
+      4,
+      8
+    ],
+    "ram": [
+      5308,
+      9988
+    ]
+  },
+  {
+    "case": "none-warm-cp0",
+    "model": "qwen4-heretic",
+    "test": "shortbox",
+    "ttft": 1.176,
+    "end": 1.388,
+    "prompt": 148,
+    "cached": 0,
+    "pms": 1172,
+    "tps": 18.89,
+    "gpu": [
+      87,
+      2695,
+      4,
+      8
+    ],
+    "ram": [
+      5851,
+      10356
+    ]
+  },
+  {
+    "case": "none-warm-cp0",
+    "model": "qwen4-heretic",
+    "test": "shortok",
+    "ttft": 0.973,
+    "end": 1.19,
+    "prompt": 78,
+    "cached": 0,
+    "pms": 903,
+    "tps": 13.87,
+    "gpu": [
+      87,
+      2697,
+      4,
+      8
+    ],
+    "ram": [
+      5806,
+      10308
+    ]
+  },
+  {
+    "case": "none-warm-cp0",
+    "model": "qwen4-heretic",
+    "test": "mayak",
+    "ttft": 1.192,
+    "end": 1.441,
+    "prompt": 172,
+    "cached": 0,
+    "pms": 1106,
+    "tps": 12.08,
+    "gpu": [
+      90,
+      2699,
+      4,
+      8
+    ],
+    "ram": [
+      5740,
+      10217
+    ]
+  }
+]

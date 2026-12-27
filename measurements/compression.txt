@@ -1,0 +1,2 @@
+reply '714' TTFT 16.978 total 17.166 prompt_ms 16918.903 prefill 5123 cached 0
+reply '714' TTFT 0.199 total 0.356 prompt_ms 183.492 prefill 4 cached 5119

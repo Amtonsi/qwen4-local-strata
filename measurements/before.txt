@@ -1,0 +1,9 @@
+reply '714' TTFT 3.008 total 3.237 prompt_ms 2886.163 prefill 172 cached 0
+open-to-first 3.038 open-to-end 3.268
+PASS
+reply 'Четверг, 13 мая, 16:00 по Москве.' TTFT 3.254 total 4.771 prompt_ms 3211.901 prefill 221 cached 0
+open-to-first 3.298 open-to-end 4.815
+PASS
+reply 'Б-93' TTFT 3.296 total 3.567 prompt_ms 3246.856 prefill 188 cached 0
+open-to-first 3.336 open-to-end 3.608
+PASS

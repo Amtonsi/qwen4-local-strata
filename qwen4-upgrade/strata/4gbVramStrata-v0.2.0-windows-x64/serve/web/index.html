@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qwen 4 — Strata</title>
+<meta name="description" content="4gbVramStrata — large mixture-of-experts models on a 4 GB laptop, served locally.">
+<link rel="icon" href="web/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="web/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="web/apple-touch-icon.png" sizes="180x180">
+<link rel="preload" href="fonts/geist-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-mono-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="web/app.css">
+<script defer src="web/logs.js"></script>
+<script defer src="web/app.js"></script>
+<script defer src="web/chat.js"></script>
+<script defer src="web/ru.js"></script>
+<script defer src="web/access.js"></script>
+</head>
+<body data-view="chat">
+
+<header class="top">
+  <div class="brand"><img src="web/mark.svg" alt=""><span class="wordmark" title="4gbVramStrata">4gbVramStrata</span></div>
+  <div class="crumb">
+    <span class="crumb-sep" aria-hidden="true">/</span>
+    <span class="model" id="model"></span>
+    <div class="ms" id="models" hidden></div>
+    <button type="button" class="unload" id="unload" hidden>Unload</button>
+    <button type="button" class="unload" id="sleep-btn" hidden>Sleep</button>
+  </div>
+  <nav class="nav-views" role="tablist" aria-label="Workspace">
+    <button type="button" role="tab" id="nav-chat" data-view="chat" aria-selected="true">Chat</button>
+    <button type="button" role="tab" id="nav-monitor" data-view="monitor" aria-selected="false">Monitor</button>
+    <button type="button" role="tab" id="nav-settings" data-view="settings" aria-selected="false">Settings</button>
+  </nav>
+  <span class="grow"></span>
+  <span class="sp">
+    <span class="lab"><span class="state" id="state" data-s="offline">Connecting</span><span class="state" id="pct" data-s="loading" hidden></span></span>
+    <span class="pbar" id="pbar" hidden><i></i></span>
+  </span>
+  <span class="where" id="host"></span>
+  <span class="where" id="keyed" hidden>API key</span>
+  <a class="ui-switch" href="?ui=classic" title="Switch to classic interface">Classic UI</a>
+</header>
+
+<form class="auth" id="auth" hidden>
+  <label for="key">API key</label>
+  <input id="key" type="password" autocomplete="off" placeholder="Required by this server">
+  <button>Connect</button>
+</form>
+
+<main>
+  <section class="view-chat" id="view-chat">
+    <aside class="agent-sidebar" aria-label="Проекты и чаты">
+      <div class="agent-workspace">
+        <span class="agent-mark" aria-hidden="true"></span>
+        <strong>Strata</strong><span class="agent-local">Локально</span>
+      </div>
+      <button type="button" class="agent-new" id="agent-new-chat">＋ Новый чат</button>
+      <nav class="agent-nav" aria-label="Рабочая область">
+        <button type="button" data-agent-view="chat" class="active">Чаты</button>
+        <button type="button" data-agent-view="monitor">Активность</button>
+        <button type="button" data-agent-view="settings">Инструменты</button>
+      </nav>
+      <div class="agent-project">
+        <span class="agent-section">Проект</span>
+        <strong>Qwen 4</strong>
+        <span>F:\LocalAI</span>
+      </div>
+      <div class="agent-chats-head"><span class="agent-section">Задачи и чаты</span><span id="agent-chat-count"></span></div>
+      <div class="agent-chat-list" id="agent-chat-list"></div>
+      <div class="agent-status"><span class="agent-pet-dot" aria-hidden="true"></span><span id="agent-activity">Готов к работе</span></div>
+    </aside>
+    <section class="pane chat" id="p-chat" role="tabpanel" aria-labelledby="nav-chat"></section>
+  </section>
+
+  <section class="view-settings" id="view-settings" hidden>
+    <section class="pane settings" id="p-settings" role="tabpanel" aria-labelledby="nav-settings"></section>
+  </section>
+
+  <section class="view-monitor" id="view-monitor" hidden>
+    <!-- decode, prefill and where the experts are; with no model, the screen saver -->
+    <section class="hero" aria-label="Speed and where the experts live">
+      <div class="col dec">
+        <div class="hd"><div class="k" id="dec-k">Decode</div><div class="v big" id="dec-v">-</div><div class="sub" id="dec-sub"></div></div>
+        <div class="ch big" id="dec-chart"></div>
+      </div>
+      <div class="col pc">
+        <div class="hd"><div class="k" id="pre-k">Prefill</div><div class="v mid" id="pre-v">-</div><div class="sub" id="pre-sub"></div></div>
+        <div class="ch big" id="pre-chart"></div>
+      </div>
+      <div class="none" id="none" hidden></div>
+      <div class="col exp">
+        <div class="k" id="exp-h">Experts</div>
+        <div class="leg" id="exp-leg"></div>
+        <div class="map" id="exp-map"></div>
+        <div class="key" id="exp-key"></div>
+      </div>
+    </section>
+
+    <!-- details panel: tables and the log scroll inside it -->
+    <section class="panel" aria-label="Details">
+      <nav class="tabs" aria-label="Details">
+        <div id="tabs" role="tablist"></div>
+        <span class="grow"></span>
+        <div class="tog" id="lfilter" role="group" aria-label="Log level" hidden>
+          <button type="button" data-f="all" aria-pressed="true">All</button><span aria-hidden="true">·</span><button type="button" data-f="warn" aria-pressed="false">Warnings</button>
+        </div>
+        <button type="button" class="jump" id="jump" hidden>Jump to latest</button>
+      </nav>
+      <div class="body">
+        <section class="pane" id="p-req" role="tabpanel" hidden></section>
+        <section class="pane" id="p-slots" role="tabpanel" hidden></section>
+        <section class="pane" id="p-hw" role="tabpanel" hidden></section>
+        <section class="pane logs" id="p-logs" role="tabpanel" hidden>
+          <div class="lstat" id="log-status">Connecting</div>
+          <div id="log" role="log" aria-live="off" tabindex="0"></div>
+        </section>
+      </div>
+    </section>
+  </section>
+
+</main>
+
+<!-- always on screen: the newest log line (opens Logs) and the session totals -->
+<footer class="tail">
+  <button type="button" class="ticker" id="ticker" title="Open the logs (L)"><span id="ticker-t"></span></button>
+  <button type="button" class="tot" id="totals" title="Pricing and totals"></button>
+  <a class="tot" id="monitor" href="api-monitor" title="Every request with its input, answer and reasoning">Requests</a>
+</footer>
+
+</body>
+</html>

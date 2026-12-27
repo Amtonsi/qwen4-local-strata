@@ -1,0 +1,17 @@
+load qwen4-heretic 7.136
+TEST mayak gpu 69
+reply '714' TTFT 1.7 total 1.983 prompt_ms 1505.374 prefill 136 cached 0
+after 90
+TEST ok gpu 69
+reply 'Готово' TTFT 0.873 total 1.062 prompt_ms 798.295 prefill 82 cached 0
+after 88
+TEST box gpu 69
+reply 'Б-93' TTFT 1.335 total 1.516 prompt_ms 1249.134 prefill 152 cached 0
+after 89
+TEST math gpu 69
+reply '41' TTFT 0.935 total 1.025 prompt_ms 834.51 prefill 89 cached 0
+after 84
+TEST gen gpu 69
+reply '1. Лес — дом для миллионов видов животных, птиц и растений, поддерживая биоразнообразие.\n2. Деревья ' TTFT 0.953 total 2.379 prompt_ms 926.593 prefill 95 cached 0
+after 86
+PASS

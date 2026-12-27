@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Qwen 4 · Локальный чат</title>
+
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <button class="scrim" id="scrim" aria-label="Закрыть список чатов" hidden></button>
+    <aside class="sidebar" aria-label="История чатов" id="sidebar">
+      <div class="brand"><span class="logo" aria-hidden="true"></span><strong>Qwen</strong><span class="version">4</span><button id="closeNav" class="icon-button mobile" aria-label="Закрыть список чатов" data-icon="x"></button></div>
+      <div class="navigation">
+        <button id="newChat" class="primary new-chat"><span data-icon="plus"></span>Новый чат</button>
+        <button id="openSearch" class="search-button"><span data-icon="search"></span>Поиск по чатам<kbd>Ctrl K</kbd></button>
+      </div>
+      <div class="history-heading">История</div>
+      <div class="tabs" aria-label="Источник истории">
+        <button data-source="qwen" aria-pressed="true">Qwen</button><button data-source="codex" aria-pressed="false">Codex</button><button data-source="chatgpt" aria-pressed="false">ChatGPT</button>
+      </div>
+      <button id="importChatGPT" class="import-button" hidden><span data-icon="archive"></span><span>Импорт экспорта ChatGPT</span></button>
+      <input id="archivePicker" type="file" accept=".zip,.json" multiple hidden>
+      <div id="chatList" class="chat-list"></div>
+      <button id="memoryButton" class="memory-button" title="Состояние локальной памяти">
+        <span class="memory-icon" data-icon="database"></span><span><strong>Локальная память</strong><small id="memorySummary">Загрузка…</small></span><span data-icon="chevronRight"></span>
+      </button>
+    </aside>
+    <main>
+      <header class="topbar">
+        <button id="openNav" class="icon-button mobile" aria-label="Открыть список чатов" data-icon="panel" aria-controls="sidebar" aria-expanded="false"></button>
+        <div class="breadcrumb"><span class="crumb-icon" data-icon="chat"></span><span id="viewTitle">Новый чат</span></div>
+        <button id="projectButton" class="project-button" title="Выбрать проект этого чата" aria-haspopup="dialog">Проект</button>
+        <button id="modelButton" class="model" title="Состояние модели и память компьютера"><i></i>Qwen 4 <span class="model-size">35B·A3B</span></button>
+      </header>
+      <div id="scrollArea" class="scroll-area" tabindex="-1">
+        <section id="welcome" class="welcome">
+          <span class="welcome-logo"><span class="logo" aria-hidden="true"></span></span>
+          <h1>Чем займёмся?</h1>
+          <p>Задайте вопрос, приложите документ или выберите направление.</p>
+          <div class="starters">
+            <button data-skill="cyber"><span class="tile-icon cyber" data-icon="shield"></span><span>Кибербезопасность</span><span data-icon="arrowUpRight"></span></button>
+            <button data-skill="code"><span class="tile-icon code" data-icon="code"></span><span>Программирование</span><span data-icon="arrowUpRight"></span></button>
+            <button data-skill="design"><span class="tile-icon design" data-icon="pen"></span><span>Дизайн</span><span data-icon="arrowUpRight"></span></button>
+            <button data-skill="business"><span class="tile-icon business" data-icon="chart"></span><span>Бизнес и аналитика</span><span data-icon="arrowUpRight"></span></button>
+          </div>
+        </section>
+        <section id="messages" class="messages" aria-label="Сообщения"></section>
+      </div>
+      <footer class="composer-dock">
+        <div id="archiveBar" class="archive-bar" hidden><span data-icon="archive"></span><span id="archiveTitle">Архивный чат</span><button id="forkChat" class="primary small">Продолжить в Qwen<span data-icon="arrowRight"></span></button></div>
+        <form id="composer" class="composer">
+          <div id="attachments" class="attachments" hidden></div>
+          <div id="agentConfig" class="agent-config" hidden>
+            <label for="agentWorkspace">Рабочая папка</label>
+            <div class="agent-workspace-row"><input id="agentWorkspace" type="text" placeholder="C:\путь\к\проекту" maxlength="4096" autocomplete="off" spellcheck="false"><button id="agentConnect" class="secondary" type="button">Подключить</button></div>
+            <p id="agentWorkspaceStatus" class="agent-workspace-status" role="status"></p>
+            <p class="agent-scope">Изменения файлов и запуск проверок — после вашего подтверждения. Задача остановится при закрытии или обновлении страницы.</p>
+          </div>
+          <label for="prompt" class="sr-only">Сообщение</label>
+          <textarea id="prompt" rows="1" placeholder="Сообщение для Qwen…" spellcheck="true"></textarea>
+          <div class="composer-toolbar">
+            <input type="file" id="filePicker" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.md,.csv,.tsv,.png,.jpg,.jpeg,.webp,.gif,.bmp,.mp4,.mov,.webm,.mkv,.avi,.svg" multiple hidden>
+            <button id="attach" type="button" class="icon-button attach" aria-label="Прикрепить файл" title="Прикрепить документ, изображение, видео или схему" data-icon="paperclip"></button>
+            <button id="readLink" type="button" class="icon-button web-read-button" aria-haspopup="dialog" aria-label="Прочитать ссылку" title="Прочитать ссылку" disabled><span data-icon="globe"></span><span class="read-link-label">Прочитать ссылку</span></button><i class="divider"></i>
+            <label class="mode-select" title="Формат ответа"><span class="sr-only">Формат ответа</span><select id="mode"><option value="chat">Чат</option><option value="edit">Редактировать медиа</option><option value="image">Изображение</option><option value="video">Видео</option><option value="diagram">Схема</option></select><span data-icon="chevronDown"></span></label>
+            <label class="role-select" title="Специализация ответа">
+              <span data-icon="layers"></span><span class="sr-only">Специализация</span>
+              <select id="skill">
+                <option value="auto">Автовыбор</option><option value="cyber">Кибербезопасность</option><option value="design">Дизайн</option><option value="code">Программирование</option><option value="business">Бизнес и аналитика</option>
+              </select><span data-icon="chevronDown"></span>
+            </label>
+            <button class="send" id="send" type="submit" aria-label="Отправить сообщение" title="Отправить сообщение" data-icon="arrowUp" disabled></button>
+          </div>
+        </form>
+        <div class="composer-hint" id="composerHint"><span>Enter — отправить</span><b>·</b><span>Shift + Enter — новая строка</span><button id="agentToggle" type="button" class="agent-toggle" aria-pressed="false" aria-controls="agentConfig" hidden><span data-icon="code"></span>Агент</button></div>
+      </footer>
+    </main>
+  </div>
+  <dialog id="searchDialog" aria-labelledby="searchTitle">
+    <div class="dialog-head"><h2 id="searchTitle">Поиск по чатам</h2><button class="icon-button" data-close="searchDialog" aria-label="Закрыть поиск" data-icon="x"></button></div>
+    <label class="search-field"><span data-icon="search"></span><input id="searchInput" type="search" placeholder="Фраза или тема из переписки" aria-label="Поисковый запрос" autocomplete="off"></label>
+    <div id="searchResults" class="search-results" aria-live="polite"></div>
+  </dialog>
+  <dialog id="webDialog" aria-labelledby="webTitle">
+    <div class="dialog-head"><h2 id="webTitle">Прочитать ссылку</h2><button class="icon-button" data-close="webDialog" aria-label="Закрыть" data-icon="x"></button></div>
+    <form id="webForm" class="web-source-form">
+      <label for="webUrl">Адрес публичной страницы или PDF</label>
+      <div class="search-field"><span data-icon="globe"></span><input id="webUrl" type="url" placeholder="https://…" required maxlength="4096" autocomplete="off" spellcheck="false"></div>
+      <button type="submit" class="primary">Прочитать и прикрепить</button>
+    </form>
+  </dialog>
+  <dialog id="memoryDialog" aria-labelledby="memoryTitle">
+    <div class="dialog-head"><h2 id="memoryTitle">Локальная память</h2><button class="icon-button" data-close="memoryDialog" aria-label="Закрыть" data-icon="x"></button></div>
+    <form id="projectForm" class="project-form">
+      <label for="projectInput">Проект этого чата</label>
+      <div><input id="projectInput" type="text" list="projectNames" placeholder="Без проекта" autocomplete="off" maxlength="100"><datalist id="projectNames"></datalist><button type="submit" class="secondary" id="projectSave">Сохранить</button></div>
+    </form>
+    <details class="memory-help"><summary>Как управлять памятью</summary><p>Напишите «запомни: Платформа = VMware» или «что ты помнишь?». В источниках ответа можно открыть исходное сообщение, подготовить исправление или команду «забудь».</p></details>
+    <div id="memoryStats"></div>
+    <div id="modelChoices" aria-label="Общая модель Strata и QwenLocal"></div>
+    <button class="secondary" id="unload"><span data-icon="power"></span>Освободить память</button>
+    <button class="secondary" id="memorySearch"><span data-icon="search"></span>Поиск по всем чатам</button>
+  </dialog>
+  <div id="notice" class="notice" role="status" hidden></div>
+</body>
+</html>

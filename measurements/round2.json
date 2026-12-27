@@ -1,0 +1,212 @@
+[
+  {
+    "case": "auto-cp0",
+    "model": "qwen4-heretic",
+    "test": "mayak",
+    "ttft": 1.566,
+    "end": 1.803,
+    "prompt": 172,
+    "cached": 0,
+    "pms": 1540,
+    "tps": 12.68,
+    "gpu": [
+      87,
+      2683,
+      4,
+      8
+    ],
+    "ram": [
+      4185,
+      10685
+    ]
+  },
+  {
+    "case": "auto-cp0",
+    "model": "qwen4-heretic",
+    "test": "ok",
+    "ttft": 0.933,
+    "end": 1.077,
+    "prompt": 108,
+    "cached": 0,
+    "pms": 930,
+    "tps": 20.9,
+    "gpu": [
+      88,
+      2685,
+      4,
+      8
+    ],
+    "ram": [
+      4163,
+      10725
+    ]
+  },
+  {
+    "case": "auto-cp0",
+    "model": "qwen4-heretic",
+    "test": "box",
+    "ttft": 1.235,
+    "end": 1.466,
+    "prompt": 188,
+    "cached": 0,
+    "pms": 1210,
+    "tps": 17.34,
+    "gpu": [
+      89,
+      2685,
+      4,
+      8
+    ],
+    "ram": [
+      4069,
+      10729
+    ]
+  },
+  {
+    "case": "auto-cp0",
+    "model": "qwen4-heretic",
+    "test": "mayak",
+    "ttft": 1.228,
+    "end": 1.473,
+    "prompt": 172,
+    "cached": 0,
+    "pms": 1202,
+    "tps": 12.2,
+    "gpu": [
+      87,
+      2685,
+      4,
+      8
+    ],
+    "ram": [
+      4171,
+      10825
+    ]
+  },
+  {
+    "case": "auto-cp0",
+    "model": "qwen4-heretic",
+    "test": "gen",
+    "ttft": 0.946,
+    "end": 3.354,
+    "prompt": 121,
+    "cached": 0,
+    "pms": 923,
+    "tps": 19.52,
+    "gpu": [
+      86,
+      2685,
+      4,
+      8
+    ],
+    "ram": [
+      4380,
+      10857
+    ]
+  },
+  {
+    "case": "auto-cp0-nomtp",
+    "model": "qwen4-heretic",
+    "test": "mayak",
+    "ttft": 1.252,
+    "end": 1.515,
+    "prompt": 172,
+    "cached": 0,
+    "pms": 1226,
+    "tps": 11.42,
+    "gpu": [
+      90,
+      2593,
+      4,
+      8
+    ],
+    "ram": [
+      4625,
+      11642
+    ]
+  },
+  {
+    "case": "auto-cp0-nomtp",
+    "model": "qwen4-heretic",
+    "test": "ok",
+    "ttft": 0.899,
+    "end": 1.085,
+    "prompt": 108,
+    "cached": 0,
+    "pms": 896,
+    "tps": 16.12,
+    "gpu": [
+      87,
+      2595,
+      4,
+      8
+    ],
+    "ram": [
+      4342,
+      11329
+    ]
+  },
+  {
+    "case": "auto-cp0-nomtp",
+    "model": "qwen4-heretic",
+    "test": "box",
+    "ttft": 1.252,
+    "end": 1.535,
+    "prompt": 188,
+    "cached": 0,
+    "pms": 1247,
+    "tps": 14.14,
+    "gpu": [
+      87,
+      2595,
+      4,
+      8
+    ],
+    "ram": [
+      4099,
+      11221
+    ]
+  },
+  {
+    "case": "auto-cp0-nomtp",
+    "model": "qwen4-heretic",
+    "test": "mayak",
+    "ttft": 1.147,
+    "end": 1.306,
+    "prompt": 172,
+    "cached": 0,
+    "pms": 1144,
+    "tps": 18.9,
+    "gpu": [
+      88,
+      2595,
+      4,
+      8
+    ],
+    "ram": [
+      3899,
+      11131
+    ]
+  },
+  {
+    "case": "auto-cp0-nomtp",
+    "model": "qwen4-heretic",
+    "test": "gen",
+    "ttft": 1.019,
+    "end": 3.238,
+    "prompt": 121,
+    "cached": 0,
+    "pms": 995,
+    "tps": 21.19,
+    "gpu": [
+      88,
+      2597,
+      4,
+      8
+    ],
+    "ram": [
+      4133,
+      11464
+    ]
+  }
+]

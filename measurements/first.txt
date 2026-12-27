@@ -1,0 +1,3 @@
+reply '714' TTFT 6.281 total 6.68 prompt_ms 6192.396 prefill 172 cached 0
+open-to-first 6.33 open-to-end 6.729
+PASS

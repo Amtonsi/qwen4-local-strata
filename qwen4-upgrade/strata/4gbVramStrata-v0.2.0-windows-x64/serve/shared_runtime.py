@@ -1,0 +1,392 @@
+"""One local llama.cpp process shared by Strata, the tray and QwenLocal."""
+import json
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import subprocess
+import threading
+import time
+import urllib.request
+
+import win32api
+import win32job
+
+HOME = Path(__file__).resolve().parents[4]
+ENGINE = HOME / 'qwen4-upgrade/staging/cuda-runtime/llama-server.exe'
+CONFIG = HOME / 'config/strata-models.json'
+CHOICE = HOME / 'config/strata-active.txt'
+LOG = HOME / 'qwen4-upgrade/strata-cuda.log'
+PORT = 18082
+BASE = f'http://127.0.0.1:{PORT}'
+HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+CONTEXT = 8192
+
+
+def expert_load_mode(fast, vision=False):
+    # On Windows llama.cpp auto can pin a portion of the mapped host experts.
+    # Leave room for other apps, the vision projector and the runtime.
+    if fast:
+        try:
+            memory=win32api.GlobalMemoryStatusEx()
+            mib=1024**2
+            reserve=(19000 if vision else 18000)*mib
+            if memory['AvailPhys']>=reserve and memory['AvailPageFile']>=21000*mib:
+                return 'auto'
+        except (OSError, KeyError, AttributeError, win32api.error):
+            pass
+    return 'mmap'
+
+
+class SharedEngine:
+    def __init__(self):
+        self.profiles = json.loads(CONFIG.read_text(encoding='utf-8-sig'))
+        self.selected = CHOICE.read_text(encoding='utf8').strip() if CHOICE.exists() else ''
+        if self.selected not in self.profiles:
+            self.selected = next(iter(self.profiles))
+        self.lock = threading.RLock()
+        self.process = None
+        self.state = 'unloaded'
+        self.error = ''
+        self.busy = 0
+        self.mtp = False
+        self.job = win32job.CreateJobObject(None, f"StrataLocal-{os.getpid()}")
+        cls = win32job.JobObjectExtendedLimitInformation
+        info = win32job.QueryInformationJobObject(self.job, cls)
+        info['BasicLimitInformation']['LimitFlags'] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(self.job, cls, info)
+
+    def status(self):
+        if self.state == 'loaded' and self.process.poll() is not None:
+            self.error = 'Процесс модели завершился. Нажмите «Загрузить» для повтора.'
+            self.state = 'failed'
+        return self.state
+
+    def health(self):
+        state = self.status()
+        profile = self.profiles[self.selected]
+        return dict(model=profile['label'], model_id=self.selected, max_context=CONTEXT,
+                    images=bool(profile.get('vision')), loaded=state == 'loaded', mtp=self.mtp and state=='loaded',
+                    status='ok' if state == 'loaded' else state, error=self.error,
+                    image_generation=False, api_monitor=False, api_key=False,
+                    service='llama.cpp CUDA', busy=bool(self.busy))
+
+    def models(self):
+        state = self.status()
+        items = []
+        for key, profile in self.profiles.items():
+            current = self.selected == key
+            value = state if current else 'unloaded'
+            items.append(dict(id=key, name=profile['label'], display_name=profile['label'],
+                              status=value, state=value, context=CONTEXT, current=current and state=='loaded',
+                              error=self.error if current else '', problem=self.error if current else ''))
+        return {'models': items}
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(timeout=20)
+        self.state = 'unloaded'
+        self.mtp = False
+        self.process = None
+        self.error = ''
+
+    def load(self, key, cpu_vision=False, fast=True, mtp=True):
+        if key not in self.profiles:
+            raise ValueError('Модель отсутствует в списке Strata.')
+        if self.selected == key and self.status() == 'loaded':
+            return
+        if self.busy:
+            raise RuntimeError('Дождитесь окончания ответа перед переключением модели.')
+        profile = self.profiles[key]
+        weights = HOME / profile['weights']
+        if not ENGINE.is_file() or not weights.is_file():
+            raise FileNotFoundError('Проверьте наличие llama-server и весов на F:')
+        self.stop()
+        self.selected = key
+        self.state = 'loading'
+        try:
+            with socket.socket() as guard:
+                guard.bind(('127.0.0.1', PORT))
+            args = [str(ENGINE), '-m', str(weights), '--alias', key, '--host', '127.0.0.1',
+                    '--port', str(PORT), '--device', 'CUDA0', '--fit', 'on', '--fit-target', '800',
+                    '-c', str(CONTEXT), '-t', '5', '-tb', '6', '--parallel', '1', '--batch-size', '256',
+                    '--ubatch-size', '128', '--reasoning', 'off', '--cache-ram', '256', '--ctx-checkpoints', '0' if fast else '2',
+                    '--load-mode', expert_load_mode(fast, bool(profile.get('vision'))), '--lazy-mode', 'on', '--cpu-moe', '--offline',
+                    '--no-ui', '--no-warmup', '--cors-origins','http://127.0.0.1:18080']
+            # RTX 3050 Ti 4 GB. Keep a small expert cache and use larger prompt batches.
+            if fast:
+                # Avoid splitting short prompts at each chat boundary for
+                # recurrent checkpoints. Exact growing prefixes still reuse KV.
+                args.remove('--no-warmup')
+                for option, value in [('-t','6'),('-tb','10'),('--batch-size','512'),('--ubatch-size','512')]:
+                    args[args.index(option)+1] = value
+                args.extend(['--moe-cache-mib','256','--moe-cache-cpu-share','0.85'])
+                # Built-in Qwen4 MTP head. Only the draft KV is quantized.
+                if mtp:
+                    args.extend(['--spec-type', 'draft-mtp', '--spec-draft-n-max', '1',
+                                 '-ctkd', 'q4_0', '-ctvd', 'q4_0', '--spec-draft-n-ubatch', '128'])
+            if profile.get('vision'):
+                args.extend(['--mmproj', str(HOME/profile['vision']), '--image-max-tokens', '512'])
+                if cpu_vision:
+                    args.append('--no-mmproj-offload')
+            with LOG.open('w', encoding='utf8') as log:
+                self.process = subprocess.Popen(args, cwd=ENGINE.parent, stdin=subprocess.DEVNULL,
+                    stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
+            handle = win32api.OpenProcess(0x101, False, self.process.pid)
+            try:
+                win32job.AssignProcessToJobObject(self.job, handle)
+            finally:
+                handle.Close()
+            deadline=time.monotonic()+240
+            while time.monotonic()<deadline:
+                if self.process.poll() is not None:
+                    raise RuntimeError(f'Ошибка запуска модели. Журнал {LOG}')
+                try:
+                    with HTTP.open(BASE+'/health',timeout=2) as response:
+                        if json.load(response).get('status')=='ok':
+                            tmp=CHOICE.with_suffix('.tmp')
+                            tmp.write_text(key,encoding='utf8')
+                            os.replace(tmp,CHOICE)
+                            self.mtp=fast and mtp
+                            self.state='loaded'
+                            return
+                except (OSError,ValueError):
+                    pass
+                time.sleep(.4)
+            raise TimeoutError('Загрузка модели превысила 240 с.')
+        except Exception as error:
+            self.stop()
+            if fast and mtp and isinstance(error, (RuntimeError, TimeoutError)):
+                if LOG.exists():
+                    LOG.with_suffix('.mtp-failure.log').write_bytes(LOG.read_bytes())
+                return self.load(key, cpu_vision=cpu_vision, fast=True, mtp=False)
+            if fast and isinstance(error,RuntimeError):
+                if LOG.exists():
+                    LOG.with_suffix('.cache-failure.log').write_bytes(LOG.read_bytes())
+                return self.load(key, cpu_vision=cpu_vision, fast=False)
+            if profile.get('vision') and not cpu_vision and isinstance(error,RuntimeError):
+                with LOG.open('rb') as src:
+                    LOG.with_suffix('.gpu-failure.log').write_bytes(src.read())
+                return self.load(key, cpu_vision=True, fast=False)
+            self.error=str(error)
+            self.state='failed'
+            raise RuntimeError(self.error) from error
+
+    def change(self,path,body):
+        if not self.lock.acquire(blocking=False):
+            raise RuntimeError('Модель уже загружается.')
+        try:
+            key=body.get('model') or self.selected
+            if path.endswith('/unload'):
+                if key!=self.selected or self.busy:
+                    raise RuntimeError('Модель занята или выбор изменился.')
+                self.stop()
+            else:
+                self.load(key)
+            return {'ok':True,'model':key}
+        finally:
+            self.lock.release()
+
+def has_image(messages):
+    return any(isinstance(m.get('content'), list) and
+               any(isinstance(part, dict) and part.get('type') == 'image_url' for part in m['content'])
+               for m in messages)
+
+
+def is_freefall(alias, messages):
+    return alias in ('strata','local:export-iq3_xxs:3798184e90aa','freefall') and (
+        alias == 'freefall' or any(m.get('role')=='system' and
+        str(m.get('content','')).lstrip().startswith('You are Freefall') for m in messages))
+
+
+def select_profile(alias, selected, messages):
+    if is_freefall(alias, messages) and has_image(messages):
+        return 'qwen4-standard'
+    return selected
+
+
+def prepare_messages(alias, messages):
+    from serve import russian, library
+    if alias=='qwen-local':
+        return messages
+    if is_freefall(alias, messages):
+        # Freefall has its own planner, safety rules, language and output grammar.
+        # In Drive, a lone say line is parsed as a question and keeps the task waiting.
+        out=[]
+        for m in messages:
+            text=m.get("content")
+            if m.get("role")=="system" and isinstance(text,str) and text.startswith("You are Freefall, an agent that operates a Windows"):
+                text=text.replace('When the task is complete, write done "summary". If you need the user, use say "...".',
+                    'If waiting for the user, ask with say "question" and stop. For a finished task ALWAYS finish with done "result". '
+                    'For a simple reply with no actions, output just one done "reply" line. Never claim an unfinished action is done.')
+                m={**m,'content':text}
+            out.append(m)
+        return out
+    return russian.apply_russian(messages,library=library.shared())
+
+
+def serve_shared(bridge, port):
+    from http.server import ThreadingHTTPServer
+    from serve import library
+    from serve.context_window import Window
+    from serve.context_background import Background
+    engine = SharedEngine()
+    def local_json(path,data):
+        request=urllib.request.Request(BASE+path,data=json.dumps(data,ensure_ascii=False).encode(),
+                                       headers={'Content-Type':'application/json'})
+        if path not in ('/apply-template','/tokenize'):
+            raise ValueError("Подготовка контекста поддерживает только подсчёт токенов.")
+        with HTTP.open(request,timeout=20) as response:
+            return json.load(response)
+    from serve.context_prefill import Prefill,gpu_temperature
+    from serve.context_search import HistorySearch
+    engine.answering = 0
+    turn = [0]
+    def available(model):
+        with engine.lock:
+            return engine.selected==model and engine.status()=='loaded' and not engine.answering
+
+    def read_prefix(tokens):
+        # This build predicts one token even for n_predict=0. Discard it explicitly.
+        payload = dict(prompt=tokens, n_predict=1, cache_prompt=True, temperature=0, stream=False)
+        request = urllib.request.Request(BASE+'/completion', data=json.dumps(payload).encode(),
+                                         headers={'Content-Type':'application/json'})
+        with HTTP.open(request,timeout=45) as response:
+            response.read()
+
+    bridge.BASE = BASE
+
+    class Handler(bridge.Handler):
+        def end_headers(self):
+            meta=getattr(self,'window_info',None)
+            if meta:
+                self.send_header('X-Strata-Context',json.dumps(meta,separators=(',',':')))
+                self.window_info=None
+            super().end_headers()
+
+        def do_GET(self):
+            path = self.path.split('?')[0].rstrip('/') or '/'
+            if path in ('/health','/v1/status'):
+                return self.json(200,dict(engine.health(),prefill=db.prefill.status()))
+            if path == '/api/models':
+                return self.json(200,engine.models())
+            if path == '/v1/models':
+                return self.json(200,{'object':'list','data':[dict(id=k,object='model',owned_by='local',created=0)
+                                                            for k in engine.profiles]})
+            if path in ('/api/config','/config'):
+                return self.json(200,{'file':CONFIG.name,'keys':[], 'service':'llama.cpp CUDA',
+                                      'max_context':CONTEXT, 'profiles':engine.profiles})
+            if path=='/mcp':
+                return self.json(200,bridge.mcp_status_payload())
+            if path in ('/','/api/access','/api/tools','/api/library','/api/skills') or path.startswith(('/web/','/fonts/')):
+                return super().do_GET()
+            self.json(404,{'error':{'message':'Нет такого маршрута Strata'}})
+
+        def do_DELETE(self):
+            self.json(405,{'error':{'message':'Метод недоступен'}})
+
+        def do_POST(self):
+            path = self.path.split('?')[0].rstrip('/')
+            if path.startswith(('/api/access/','/api/tools/','/api/library/')) or path=='/api/documents/parse':
+                if bridge.tool_api.handle_post(self) or library.handle_post(self):
+                    return
+                if path=='/api/documents/parse':
+                    return self.document_parse()
+            if path not in ('/api/models/load','/api/models/unload','/v1/chat/completions','/tokenize','/api/context'):
+                return self.json(404,{'error':{'message':'Нет такого маршрута Strata'}})
+            if not self._own_page('model requests'):
+                return
+            try:
+                body=json.loads(self._body() or b'{}')
+                if not isinstance(body,dict):
+                    raise ValueError('Ожидается JSON-объект.')
+                if path.startswith('/api/models/'):
+                    db.prefill.cancel()
+                    return self.json(200,engine.change(path,body))
+                with engine.lock:
+                    key=engine.selected
+                    requested=body.get('model')
+                    if requested in engine.profiles:
+                        key=requested
+                    elif requested and requested not in ('local','strata','freefall','qwen-local','local:export-iq3_xxs:3798184e90aa') and requested not in [x['label'] for x in engine.profiles.values()]:
+                        raise ValueError('Модель недоступна. Обновите выбор в Strata.')
+                    preview=path=='/api/context'
+                    chat=preview or path=='/v1/chat/completions'
+                    if preview and engine.status()!='loaded':
+                        return self.json(200,dict(loaded=False,total=CONTEXT))
+                    if chat:
+                        messages=body.get('messages')
+                        if not isinstance(messages,list) or not messages or not all(isinstance(m,dict) and isinstance(m.get("role"),str) for m in messages):
+                            raise ValueError('Требуется список сообщений.')
+                        key=select_profile(requested,key,messages)
+                        if not engine.profiles[key].get('vision') and has_image(messages):
+                            raise ValueError('Для работы с изображениями выберите обычную Qwen4 GSQ-RCO.')
+                        body['messages']=prepare_messages(requested,messages)
+                        if is_freefall(requested,messages):
+                            body['temperature']=0
+                        body['model']=key
+                        body.pop('enable_thinking',None)
+                        if body.get('reasoning_effort')=='none':
+                            body.pop('reasoning_effort')
+                    if not preview:
+                        if chat:
+                            db.prefill.cancel()
+                            turn[0] += 1
+                        engine.load(key)
+                        if chat:
+                            engine.answering += 1
+                    ticket = turn[0]
+                    engine.busy+=1
+                try:
+                    if chat and requested!='qwen-local' and not is_freefall(requested,messages):
+                        session=self.headers.get('X-Session-Id','').strip()
+                        window=Window(library.shared(),local_json,CONTEXT)
+                        source=body['messages']
+                        mode=body.pop('context_mode','auto')
+                        info=window.prepare(body,session,preview)
+                        indexed=False
+                        if mode=='auto' and not body.get('tools'):
+                            indexed=db.prefill.search.apply(window,source,body,session,info,preview)
+                        if preview:
+                            with engine.lock:
+                                if indexed and ticket==turn[0]:
+                                    db.prefill.cancel()
+                                elif ticket==turn[0] and available(key) and body.get('cache_prompt',True):
+                                    info['prefill']=db.prefill.schedule(session,key,body['messages'])
+                                    info['prefill_id']=db.prefill.status()['id']
+                            return self.json(200,dict(info,loaded=True))
+                        body.setdefault('cache_prompt',True)
+                        if body['cache_prompt'] and session:
+                            db.prefill.remember(session,key,body['messages'])
+                        self.window_info=info
+                    if preview:
+                        return self.json(400,{'error':{'message':'Для этого клиента контекстом управляет приложение.'}})
+                    return self.proxy(path,json.dumps(body,ensure_ascii=False).encode(),streaming=bool(body.get('stream')))
+                finally:
+                    with engine.lock:
+                        engine.busy-=1
+                        if chat and not preview:
+                            engine.answering-=1
+            except (ConnectionResetError,BrokenPipeError,ConnectionAbortedError):
+                return
+            except (TypeError, ValueError, RuntimeError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+                self.json(400 if isinstance(exc,(TypeError,ValueError)) else 503,{'error':{'message':str(exc)}})
+
+    class LocalServer(ThreadingHTTPServer):
+        allow_reuse_address=False
+        def server_bind(self):
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+            super().server_bind()
+
+    with LocalServer(('127.0.0.1',port),Handler) as server:
+        db = library.shared()
+        db.background = Background(db)
+        db.prefill = Prefill(db,local_json,read_prefix,available,CONTEXT,temperature=gpu_temperature)
+        db.prefill.search=HistorySearch()
+        try:
+            server.serve_forever()
+        finally:
+            db.prefill.close()
+            db.background.close()
+            engine.stop()
