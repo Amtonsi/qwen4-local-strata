@@ -53,7 +53,7 @@ def request_events(http, base, body):
     raise RuntimeError('Поток модели прерван до завершения.')
 
 
-def roll(body, capacity, count, backend, segment=None,source=None):
+def roll(body, capacity, count, backend, segment=None,source=None,packed=None):
     original=body['messages']
     source=source or original
     limit=body.get('max_tokens') or TOTAL_LIMIT
@@ -69,14 +69,20 @@ def roll(body, capacity, count, backend, segment=None,source=None):
     reason=answer=''
     turns=used_out=used_in=cache=0
     prompt_ms=decode_ms=0
+    resumes=[]
     finish='length'
     while turns<MAX_PARTS and used_out<limit:
         thinking=bool(kwargs.get('enable_thinking')) and not answer and budget!=0
-        options=kwargs if thinking else {}
+        # Qwen puts reasoning effort near the start of the system template.
+        # Preserve it even after </think> or the whole prefix changes.
+        options=kwargs if thinking or (reason and answer) else {}
         started=time.monotonic()
         if turns:
             messages,used,mode,exact=fit(source,capacity,count,options,
-                                          reason if thinking or answer else '',answer,thinking)
+                                          reason if thinking or answer else '',answer,thinking,
+                                          packed=packed)
+            if mode=='packed' and exact and messages[-1]['role']=='assistant':
+                packed=messages[:-1]
             yield dict(ident,choices=[],strata_context=dict(used=used,total=capacity,
                 threshold=capacity,rolls=turns,thinking=thinking,history_mode=mode,
                 draft_exact=exact,occupied=prompt+n,previous_prompt=prompt,generated=n,
@@ -88,9 +94,13 @@ def roll(body, capacity, count, backend, segment=None,source=None):
             raise ValueError('Для продолжения не хватает места в окне. Сократите исходное сообщение.')
         payload=dict(body,messages=messages,max_tokens=cap,stream_options=dict(include_usage=True))
         if turns:
-            payload['cache_prompt']=False
+            # Only llama-server knows the token boundary and recurrent state.
+            # Reuse an unchanged token prefix when requested, never transplant KV.
+            payload['cache_prompt']=body.get('cache_prompt') is True
         if not thinking:
-            for key in ('chat_template_kwargs','reasoning_format','reasoning_budget_tokens'):
+            if not options:
+                payload.pop('chat_template_kwargs',None)
+            for key in ('reasoning_format','reasoning_budget_tokens'):
                 payload.pop(key,None)
         elif budget>0:
             payload['reasoning_budget_tokens']=budget
@@ -122,6 +132,8 @@ def roll(body, capacity, count, backend, segment=None,source=None):
         used_out+=n
         prompt=usage.get('prompt_tokens',stats.get('prompt_n',used))
         cached=usage.get('prompt_tokens_details',{}).get('cached_tokens',stats.get('cache_n',0))
+        if turns:
+            resumes.append(dict(input=prompt,cached=cached,read_ms=stats.get('prompt_ms')))
         used_in+=prompt
         cache+=cached
         prompt_ms+=stats.get('prompt_ms',0)
@@ -141,7 +153,7 @@ def roll(body, capacity, count, backend, segment=None,source=None):
     if ident is None:
         raise RuntimeError('Пустой ответ движка.')
     timing=dict(prompt_n=used_in,predicted_n=used_out,cache_n=cache,prompt_ms=round(prompt_ms,3),
-                predicted_ms=round(decode_ms,3),strata_rolls=turns-1)
+                predicted_ms=round(decode_ms,3),strata_rolls=turns-1,strata_resume=resumes)
     if decode_ms:
         timing['predicted_per_second']=round(used_out*1000/decode_ms,2)
     yield dict(ident,choices=[dict(index=0,delta={},finish_reason=finish)],timings=timing)
@@ -150,8 +162,8 @@ def roll(body, capacity, count, backend, segment=None,source=None):
                    total_tokens=used_out+used_in,prompt_tokens_details=dict(cached_tokens=cache)))
 
 
-def send(handler,body,capacity,count,backend,segment=None,source=None):
-    frames=roll(body,capacity,count,backend,segment=segment,source=source)
+def send(handler,body,capacity,count,backend,segment=None,source=None,packed=None):
+    frames=roll(body,capacity,count,backend,segment=segment,source=source,packed=packed)
     first=next(frames)
     handler.send_response(200)
     handler.send_header('Content-Type','text/event-stream')

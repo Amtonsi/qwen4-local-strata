@@ -1,0 +1,34 @@
+{
+  "source": "https://gist.githubusercontent.com/karpathy/8627fe009c40f57531cb18360106ce95/raw/14fb038816c7aae0bb9342c2dbf1a51dd134a5ff/microgpt.py",
+  "sha256": "d47d88c2fd432c8ebdc1048beab7f7eb64ea7e0e664e11b812d72a6d95ebccee",
+  "steps": 8,
+  "block_size": 16,
+  "vocab_size": 14,
+  "parameters": 3776,
+  "rows": [
+    {
+      "case": "append",
+      "tokens": 15,
+      "reused": 13,
+      "full_ms": 98.882,
+      "resume_ms": 8.59,
+      "identical_logits": true
+    },
+    {
+      "case": "replace",
+      "tokens": 12,
+      "reused": 10,
+      "full_ms": 94.038,
+      "resume_ms": 7.028,
+      "identical_logits": true
+    },
+    {
+      "case": "edit",
+      "tokens": 11,
+      "reused": 2,
+      "full_ms": 39.494,
+      "resume_ms": 51.941,
+      "identical_logits": true
+    }
+  ]
+}

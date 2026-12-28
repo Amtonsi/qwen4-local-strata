@@ -45,13 +45,98 @@ def pack_lines(text):
     return packed if expand_lines(packed)==text else text
 
 
+PAIR='⟦по сообщениям '
+PAIRS=re.compile(r'⟦по сообщениям ([0-9]{1,12})…([0-9]{1,12})⟧')
+REPLY='⟦ответ на каждое⟧ '
+
+
+def expand_history(rows):
+    """Decode only an internally packed candidate. Never expand markers supplied by a client."""
+    restored=[]
+    i=0
+    while i<len(rows):
+        m=rows[i]
+        text=m['content']
+        match=PAIRS.search(text)
+        if match:
+            reply=rows[i+1]
+            a,b=map(int,match.groups())
+            if not 2<=b-a<256 or not reply['content'].startswith(REPLY):
+                raise ValueError('Invalid packed run')
+            for value in range(a,b+1):
+                raw=text[:match.start()]+str(value)+text[match.end():]
+                restored.append(dict(m,content=expand_lines(raw)))
+                restored.append(dict(reply,content=reply['content'][len(REPLY):]))
+            i+=2
+        else:
+            restored.append(dict(m,content=expand_lines(text)))
+            i+=1
+    return restored
+
+
+def pair_end(rows,i):
+    """A repeated user record with one increasing field and identical short replies."""
+    def simple(j):
+        return (j+1<len(rows) and rows[j]['role']=='user' and rows[j+1]['role']=='assistant'
+                and all(set(m)=={'role','content'} for m in rows[j:j+2])
+                and len(rows[j+1]['content'])<=100 and '\n' not in rows[j]['content']
+                and MARK in rows[j]['content'])
+    if not simple(i) or not simple(i+2):
+        return
+    start=rows[i]['content']
+    other=rows[i+2]['content']
+    # Only numbers outside the list of line values can index a series of turns.
+    left,right=start.split(MARK,1)
+    if not other.endswith(MARK+right):
+        return
+    fields=re.split('([0-9]+)',left)
+    second=re.split('([0-9]+)',other.split(MARK,1)[0])
+    if len(fields)!=len(second):
+        return
+    diff=[k for k,v in enumerate(fields) if v!=second[k]]
+    if len(diff)!=1 or diff[0]%2!=1 or len(fields[diff[0]])>11:
+        return
+    k=diff[0]
+    first=int(fields[k])
+    prefix,suffix=''.join(fields[:k]),''.join(fields[k+1:])+MARK+right
+    n=0
+    while n<256 and simple(i+2*n):
+        j=i+2*n
+        if rows[j+1]!=rows[i+1] or rows[j]['content']!=prefix+str(first+n)+suffix:
+            break
+        n+=1
+    if n>=3:
+        return n,prefix+PAIR+str(first)+'…'+str(first+n-1)+'⟧'+suffix
+
+
+def pack_history(history):
+    if any(any(tag in m['content'] for tag in (MARK,PAIR,REPLY)) for m in history):
+        return history
+    rows=[dict(m,content=pack_lines(m['content'])) for m in history]
+    if rows==history:
+        return history
+    result=[]
+    i=0
+    while i<len(rows):
+        run=pair_end(rows,i)
+        if run:
+            n,text=run
+            result.extend([dict(rows[i],content=text),
+                           dict(rows[i+1],content=REPLY+rows[i+1]['content'])])
+            i+=n*2
+        else:
+            result.append(rows[i])
+            i+=1
+    return result if expand_history(result)==history else history
+
+
 def variants(history,question):
     yield 'full',history
     if not history:
         return
     if any(m['role'] not in ('user','assistant') for m in history):
         return
-    packed=[dict(m,content=pack_lines(m['content'])) for m in history]
+    packed=pack_history(history)
     if packed!=history:
         yield 'packed',packed
     # Rank across the original turns, including the middle and later corrections.
@@ -79,12 +164,20 @@ def drafts(reason,answer,thinking):
         yield '',answer[-96:]
 
 
-def fit(source,capacity,count,options,reason='',answer='',thinking=True,initial=False):
+def fit(source,capacity,count,options,reason='',answer='',thinking=True,initial=False,packed=None):
     pos=0
     while pos<len(source)-1 and source[pos]['role'] in ('system','developer'):
         pos+=1
     fixed,history,task=source[:pos],source[pos:-1],source[-1]
     reserve=1 if initial else min(1024,capacity//8)
+    if packed and (reason or answer) and len(reason)+len(answer)<=capacity*16:
+        partial=dict(role='assistant',content=answer)
+        if reason:
+            partial['reasoning_content']=reason
+        ms=packed+[partial]
+        used=count(ms,options)
+        if used<=capacity-reserve:
+            return ms,used,'packed',True
     candidates=list(dict.fromkeys(drafts(reason,answer,thinking)))
     best=small=None
     for mode,context in variants(history,task['content']):
@@ -117,13 +210,25 @@ def fit(source,capacity,count,options,reason='',answer='',thinking=True,initial=
     raise ValueError('Не хватает места для задачи и продолжения. Разделите исходное сообщение.')
 
 
-def prepare(body,capacity,count):
+def prepare(body,capacity,count,*,early=True):
     started=time.monotonic()
     source=body['messages']
     options=body['chat_template_kwargs']
     before=count(source,options)
     used,mode=before,'full'
-    if before>=capacity:
+    if early and before>=capacity*.70:
+        pos=0
+        while pos<len(source)-1 and source[pos]['role'] in ('system','developer'):
+            pos+=1
+        history=source[pos:-1]
+        if history and all(m['role'] in ('user','assistant') for m in history):
+            packed=pack_history(history)
+            if packed!=history:
+                candidate=source[:pos]+packed+source[-1:]
+                size=count(candidate,options)
+                if size<capacity and size<=before*.85:
+                    body['messages'],used,mode=candidate,size,'packed'
+    if used>=capacity:
         body['messages'],used,mode,_=fit(source,capacity,count,options,initial=True)
     end=sum(m['role'] in ('user','assistant') for m in source[:-1])
     covered=end if mode=='excerpts' else 0

@@ -11,7 +11,7 @@ import uuid
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'qwen4-upgrade/strata/4gbVramStrata-v0.2.0-windows-x64'))
 from serve.russian import apply_russian
-from serve.turn_window import pack_lines,expand_lines
+from serve.turn_window import pack_history,expand_history
 
 HTTP=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 BRIDGE='http://127.0.0.1:18080'
@@ -92,7 +92,7 @@ def verify_answer(text):
     return terms==['СИРЕНЬ','ЯНТАРЬ','ВЕРБА','17','23','31','360']
 
 
-def run(rows):
+def run(rows,auto=False,split=0,reuse=False):
     with HTTP.open(BRIDGE+'/health',timeout=5) as r:
         h=json.load(r)
     props=rpc('/props')
@@ -101,14 +101,22 @@ def run(rows):
         raise RuntimeError('Requires an idle Heretic server with an 8192-token slot')
     body=dict(messages=rows,model=h['model_id'],reasoning_effort='high',enable_thinking=True,
               stream=True,temperature=0,seed=317,cache_prompt=False,stream_options={'include_usage':True},
-              max_tokens=1024)
+              max_tokens=1024,strata_full_window=not auto)
+    if split:
+        body.update(strata_segment_tokens=split,cache_prompt=reuse)
     n=count(rows)
-    packed=[pack_lines(m['content']) for m in rows]
-    restored=all(expand_lines(s)==m['content'] for s,m in zip(packed,rows))
+    packed=pack_history(rows[:-1])
+    restored=expand_history(packed)==rows[:-1]
+    expected=count(packed+rows[-1:])
     req=urllib.request.Request(BRIDGE+'/v1/chat/completions',json.dumps(body).encode(),
         {'Content-Type':'application/json','X-Session-Id':'window-'+uuid.uuid4().hex})
     print('Sending',n,'input tokens, physical window',SIZE,flush=True)
     start=time.monotonic()
+    last=None
+    first=None
+    gaps=[]
+    replay=[]
+    waiting=False
     ids=set()
     answer=''
     done=0
@@ -128,23 +136,48 @@ def run(rows):
                 raise RuntimeError(event['error']['message'])
             ids.add(event['id'])
             if 'strata_context' in event:
+                waiting=True
                 switches.append(event['strata_context'])
                 reasons.append(0)
                 print('Window change',switches[-1],flush=True)
+            if event.get('timings'):
+                replay=event['timings'].get('strata_resume',[])
             if event.get('usage'):
                 usage.append(event['usage'])
             for choice in event.get('choices') or []:
                 delta=choice.get('delta') or {}
+                if delta.get('reasoning_content') or delta.get('content'):
+                    now=time.monotonic()
+                    if first is None:
+                        first=round((now-start)*1000,2)
+                    if waiting:
+                        gaps.append(round((now-last)*1000,2) if last is not None else None)
+                        waiting=False
+                    last=now
                 reasons[-1]+=len(delta.get('reasoning_content') or '')
                 answer+=delta.get('content') or ''
                 if choice.get('finish_reason'):
                     stops.append(choice['finish_reason'])
     return dict(model=h['model_id'],capacity=SIZE,round_trip=restored,measured_input=n,prepared_input=info['used'],
-                reasoning_chars=reasons,switches=switches,usage=usage,done=done,ids=len(ids),
+                auto=auto,split=split,reuse=reuse,replay=replay,packed_input=expected,method=info['method'],first_ms=first,resume_ms=gaps,reasoning_chars=reasons,switches=switches,usage=usage,done=done,ids=len(ids),
                 finish=stops,correct=verify_answer(answer),seconds=round(time.monotonic()-start,3))
 
 
 def passed(row):
+    if row.get('split'):
+        return (row['round_trip'] and row['correct'] and row['method']=='packed'
+                and row['prepared_input']==row['packed_input']<row['measured_input']
+                and row['switches'] and row['switches'][0]['thinking'] and all(row['reasoning_chars'][:2])
+                and len(row['resume_ms'])==len(row['replay'])==len(row['switches'])
+                and all(change['draft_exact'] for change in row['switches'])
+                and row['done']==row['ids']==len(row['usage'])==1 and row['finish']==['stop'])
+    if row.get('auto'):
+        return (row['round_trip'] and row['correct'] and row['method']=='packed'
+                and row['prepared_input']==row['packed_input']<row['measured_input']
+                and not row['switches'] and all(row['reasoning_chars'])
+                and row['done']==row['ids']==len(row['usage'])==1 and row['finish']==['stop']
+                and row['usage'][0]['prompt_tokens']==row['packed_input']
+                and row['usage'][0]['prompt_tokens_details']['cached_tokens']==0)
     if len(row['switches'])!=1 or len(row['usage'])!=1:
         return False
     change=row['switches'][0]
@@ -167,9 +200,17 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,default=Path('window8192.local.json'))
     parser.add_argument('--room',type=int,default=31,choices=range(1,513),metavar='N')
+    parser.add_argument('--max-gap-ms',type=float)
+    parser.add_argument('--auto',action='store_true',help='Use normal early packing instead of forcing full first input')
+    parser.add_argument('--split',type=int,default=0,help='Force short parts to test a growing prefix')
+    parser.add_argument('--reuse',action='store_true',help='Allow native prompt cache for --split')
     args=parser.parse_args()
-    result=run(fixture(args.room))
+    if args.reuse and not args.split:
+        parser.error('--reuse requires --split')
+    result=run(fixture(args.room),args.auto or bool(args.split),args.split,args.reuse)
     args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
     print(result)
+    if args.max_gap_ms and (not result['resume_ms'] or max(result['resume_ms'])>args.max_gap_ms):
+        raise SystemExit('Resume too slow')
     if not passed(result):
         raise SystemExit('Physical context test failed')

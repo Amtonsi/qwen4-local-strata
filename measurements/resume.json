@@ -1,0 +1,512 @@
+{
+  "baseline": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 8161,
+    "first_ms": 21334.62,
+    "resume_ms": [
+      6732.5
+    ],
+    "reasoning_chars": [
+      52,
+      348
+    ],
+    "switches": [
+      {
+        "used": 2385,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 1,
+        "thinking": true,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 8192,
+        "previous_prompt": 8161,
+        "generated": 31,
+        "cached": 0,
+        "compact_ms": 47.48
+      }
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 10546,
+        "completion_tokens": 181,
+        "total_tokens": 10727,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 36.973
+  },
+  "packed_full_trial": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 8161,
+    "auto": false,
+    "packed_input": 844,
+    "method": "full",
+    "first_ms": 22740.87,
+    "resume_ms": [
+      2986.91
+    ],
+    "reasoning_chars": [
+      52,
+      543
+    ],
+    "switches": [
+      {
+        "used": 875,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 1,
+        "thinking": true,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 8192,
+        "previous_prompt": 8161,
+        "generated": 31,
+        "cached": 0,
+        "compact_ms": 34.47
+      }
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 9036,
+        "completion_tokens": 221,
+        "total_tokens": 9257,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 35.762
+  },
+  "packed_full": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 8161,
+    "auto": false,
+    "split": 0,
+    "reuse": false,
+    "replay": [
+      {
+        "input": 875,
+        "cached": 0,
+        "read_ms": 3240.213
+      }
+    ],
+    "packed_input": 844,
+    "method": "full",
+    "first_ms": 25545.23,
+    "resume_ms": [
+      3277.85
+    ],
+    "reasoning_chars": [
+      52,
+      554
+    ],
+    "switches": [
+      {
+        "used": 875,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 1,
+        "thinking": true,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 8192,
+        "previous_prompt": 8161,
+        "generated": 31,
+        "cached": 0,
+        "compact_ms": 29.43
+      }
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 9036,
+        "completion_tokens": 230,
+        "total_tokens": 9266,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 40.557
+  },
+  "early_trial": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 844,
+    "auto": true,
+    "packed_input": 844,
+    "method": "packed",
+    "first_ms": 2578.53,
+    "resume_ms": [],
+    "reasoning_chars": [
+      466
+    ],
+    "switches": [],
+    "usage": [
+      {
+        "prompt_tokens": 844,
+        "completion_tokens": 263,
+        "total_tokens": 1107,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 14.999
+  },
+  "early": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 844,
+    "auto": true,
+    "split": 0,
+    "reuse": false,
+    "replay": [],
+    "packed_input": 844,
+    "method": "packed",
+    "first_ms": 2789.15,
+    "resume_ms": [],
+    "reasoning_chars": [
+      416
+    ],
+    "switches": [],
+    "usage": [
+      {
+        "prompt_tokens": 844,
+        "completion_tokens": 188,
+        "total_tokens": 1032,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 10.589
+  },
+  "split_no_cache": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 844,
+    "auto": true,
+    "split": 64,
+    "reuse": false,
+    "replay": [
+      {
+        "input": 908,
+        "cached": 0,
+        "read_ms": 2983.042
+      }
+    ],
+    "packed_input": 844,
+    "method": "packed",
+    "first_ms": 2807.43,
+    "resume_ms": [
+      3005.39
+    ],
+    "reasoning_chars": [
+      108,
+      74
+    ],
+    "switches": [
+      {
+        "used": 908,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 1,
+        "thinking": true,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 908,
+        "previous_prompt": 844,
+        "generated": 64,
+        "cached": 0,
+        "compact_ms": 11.41
+      }
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 1752,
+        "completion_tokens": 124,
+        "total_tokens": 1876,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 11.256
+  },
+  "split_cache_trial": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 844,
+    "auto": true,
+    "split": 64,
+    "reuse": true,
+    "replay": [
+      {
+        "input": 908,
+        "cached": 907,
+        "read_ms": 77.292
+      },
+      {
+        "input": 973,
+        "cached": 0,
+        "read_ms": 2864.621
+      }
+    ],
+    "packed_input": 844,
+    "method": "packed",
+    "first_ms": 2889.84,
+    "resume_ms": [
+      164.05,
+      2949.31
+    ],
+    "reasoning_chars": [
+      112,
+      127,
+      0
+    ],
+    "switches": [
+      {
+        "used": 908,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 1,
+        "thinking": true,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 908,
+        "previous_prompt": 844,
+        "generated": 64,
+        "cached": 0,
+        "compact_ms": 77.27
+      },
+      {
+        "used": 973,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 2,
+        "thinking": false,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 972,
+        "previous_prompt": 908,
+        "generated": 64,
+        "cached": 907,
+        "compact_ms": 75.24
+      }
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 2725,
+        "completion_tokens": 138,
+        "total_tokens": 2863,
+        "prompt_tokens_details": {
+          "cached_tokens": 907
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 12.446
+  },
+  "split_cache": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 844,
+    "auto": true,
+    "split": 64,
+    "reuse": true,
+    "replay": [
+      {
+        "input": 908,
+        "cached": 907,
+        "read_ms": 73.776
+      },
+      {
+        "input": 973,
+        "cached": 0,
+        "read_ms": 2884.511
+      }
+    ],
+    "packed_input": 844,
+    "method": "packed",
+    "first_ms": 2554.96,
+    "resume_ms": [
+      91.75,
+      2901.37
+    ],
+    "reasoning_chars": [
+      112,
+      127,
+      0
+    ],
+    "switches": [
+      {
+        "used": 908,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 1,
+        "thinking": true,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 908,
+        "previous_prompt": 844,
+        "generated": 64,
+        "cached": 0,
+        "compact_ms": 8.54
+      },
+      {
+        "used": 973,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 2,
+        "thinking": false,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 972,
+        "previous_prompt": 908,
+        "generated": 64,
+        "cached": 907,
+        "compact_ms": 7.64
+      }
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 2725,
+        "completion_tokens": 138,
+        "total_tokens": 2863,
+        "prompt_tokens_details": {
+          "cached_tokens": 907
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 11.522
+  },
+  "split_repeat": {
+    "model": "qwen4-heretic",
+    "capacity": 8192,
+    "round_trip": true,
+    "measured_input": 8161,
+    "prepared_input": 844,
+    "auto": true,
+    "split": 64,
+    "reuse": true,
+    "replay": [
+      {
+        "input": 908,
+        "cached": 907,
+        "read_ms": 70.251
+      }
+    ],
+    "packed_input": 844,
+    "method": "packed",
+    "first_ms": 2853.81,
+    "resume_ms": [
+      86.61
+    ],
+    "reasoning_chars": [
+      107,
+      75
+    ],
+    "switches": [
+      {
+        "used": 908,
+        "total": 8192,
+        "threshold": 8192,
+        "rolls": 1,
+        "thinking": true,
+        "history_mode": "packed",
+        "draft_exact": true,
+        "occupied": 908,
+        "previous_prompt": 844,
+        "generated": 64,
+        "cached": 0,
+        "compact_ms": 7.76
+      }
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 1752,
+        "completion_tokens": 125,
+        "total_tokens": 1877,
+        "prompt_tokens_details": {
+          "cached_tokens": 907
+        }
+      }
+    ],
+    "done": 1,
+    "ids": 1,
+    "finish": [
+      "stop"
+    ],
+    "correct": true,
+    "seconds": 9.269
+  }
+}

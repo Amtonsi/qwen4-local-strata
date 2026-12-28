@@ -424,6 +424,7 @@ def serve_shared(bridge, port):
                         if is_freefall(requested,messages):
                             body['temperature']=0
                         body['model']=key
+                        full_window=body.pop('strata_full_window',False) is True
                         segment=body.pop('strata_segment_tokens',None)
                         if segment is not None and (type(segment) is not int or not 16<=segment<=CONTEXT):
                             raise ValueError('Размер части должен быть от 16 до 8192 токенов.')
@@ -475,7 +476,7 @@ def serve_shared(bridge, port):
                                                                     add_special=False))['tokens'])
                         if thinking:
                             from serve.turn_window import prepare
-                            info=prepare(body,CONTEXT,count)
+                            info=prepare(body,CONTEXT,count,early=not full_window)
                         else:
                             info=window.prepare(body,session,preview,early_search=search)
                         info["bridge_lock_ms"]=lock_ms
@@ -519,7 +520,8 @@ def serve_shared(bridge, port):
                                 (thinking or segment or limit==-1 or limit>CONTEXT-info['used']-rolling.MARGIN)):
                             return rolling.send(self,body,CONTEXT,count,
                                                 lambda part: rolling.request_events(HTTP,BASE,part),segment,
-                                                source=source if thinking else None)
+                                                source=source if thinking else None,
+                                                packed=body['messages'] if thinking and info['method']=='packed' else None)
                     if preview:
                         return self.json(400,{'error':{'message':'Для этого клиента контекстом управляет приложение.'}})
                     return self.proxy(path,json.dumps(body,ensure_ascii=False).encode(),streaming=bool(body.get('stream')))

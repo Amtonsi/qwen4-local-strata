@@ -34,6 +34,7 @@ class RollingTests(unittest.TestCase):
         self.assertEqual(second[-1]['reasoning_content'],'начало '*600)
         self.assertTrue(second[-1]['reasoning_content'].endswith('начало '))
         self.assertEqual(self.sent[2]['messages'][-1]['content'],'один ')
+        self.assertEqual(self.sent[2]['chat_template_kwargs'],self.sent[0]['chat_template_kwargs'])
         self.assertEqual(self.sent[2]['messages'][-1]['reasoning_content'],'начало '*600+'продолжение')
         self.assertTrue(all(x['cache_prompt'] is False for x in self.sent[1:]))
         self.assertEqual(len([e for e in events if 'strata_context' in e]),2)
@@ -176,3 +177,65 @@ class RollingTests(unittest.TestCase):
         self.assertEqual((n,mode,exact),(7780,'full',True))
         self.assertEqual(ms[0],source[0])
         self.assertEqual(ms[1]['reasoning_content'],'часть')
+
+    def test_packed_conversation_round_trip_and_exceptions(self):
+        from serve.turn_window import pack_history,expand_history
+        history=[]
+        for n in range(12):
+            history.extend([dict(role='user',content='\n'.join(
+                f'Строка журнала {n}-{i} с данными, у которых совпадают все поля кроме номера.'
+                for i in range(8))),dict(role='assistant',content='Отмена.' if n==5 else 'Да.')])
+        history[17]['name']='reviewer'
+        packed=pack_history(history)
+        self.assertLess(len(packed),len(history))
+        self.assertEqual(expand_history(packed),history)
+        self.assertIn(history[11],packed)
+        self.assertIn(history[17],packed)
+        self.assertEqual(len(history),24)
+
+    def test_early_packing_preserves_original_and_budget(self):
+        from serve.turn_window import prepare
+        journal='\n'.join(f'Запись {i}. Контроль качества пройден.' for i in range(165))
+        rows=[dict(role='system',content='источник'),dict(role='user',content=journal),
+              dict(role='assistant',content='да'),dict(role='user',content='проверь')]
+        def count(ms,options):
+            return sum(len(m['content']) for m in ms)
+        body=dict(messages=rows,chat_template_kwargs={})
+        self.assertTrue(5734<count(rows,{})<8192)
+        info=prepare(body,8192,count)
+        self.assertEqual(info['method'],'packed')
+        self.assertIs(body['messages'][0],rows[0])
+        self.assertIs(body['messages'][-1],rows[-1])
+        self.assertEqual(rows[1]['content'],journal)
+        raw=dict(messages=rows,chat_template_kwargs={})
+        self.assertEqual(prepare(raw,8192,count,early=False)['method'],'full')
+        self.assertIs(raw['messages'],rows)
+
+    def test_resume_respects_kv_choice_and_reports_real_hits(self):
+        for opt in (True,False):
+            events=self.run_parts([('часть','','length',32),('далее','ok','stop',7)],
+                                  chat_template_kwargs={'enable_thinking':True},cache_prompt=opt)
+            self.assertEqual(self.sent[1]['cache_prompt'],opt)
+            hit=events[-2]['timings']['strata_resume'][0]
+            self.assertEqual(hit['cached'],0)
+            self.assertEqual(hit['input'],100)
+
+    def test_compact_history_must_be_unambiguous(self):
+        from serve.turn_window import pack_history
+        for marker in ('⟦по сообщениям 1…5⟧','⟦по порядку 8,9⟧','⟦ответ на каждое⟧ '):
+            rows=[dict(role='user',content=marker+'\n'+'запись\n'*10)]
+            self.assertIs(pack_history(rows),rows)
+
+    def test_reuse_measures_only_the_stable_candidate(self):
+        from serve.turn_window import fit
+        original=[dict(role='user',content='данные'),dict(role='user',content='вопрос')]
+        packed=[dict(role='user',content='ряд'),original[-1]]
+        checks=[]
+        def count(ms,opts):
+            checks.append(ms)
+            return 500
+        ms,used,mode,exact=fit(original,8192,count,{},'шаг',packed=packed)
+        self.assertEqual((used,mode,exact),(500,'packed',True))
+        self.assertEqual(checks,[ms])
+        self.assertEqual(ms[:-1],packed)
+        self.assertEqual(len(packed),2)
