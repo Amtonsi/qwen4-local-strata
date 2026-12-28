@@ -1,0 +1,114 @@
+[
+  {
+    "model": "qwen4-heretic",
+    "effort": "high",
+    "segment": 16,
+    "maximum": 192,
+    "output_tokens": 81,
+    "reasoning_chars": 205,
+    "finish": "stop",
+    "done": 1,
+    "ids": 1,
+    "usage_events": 1,
+    "compressions": [
+      {
+        "used": 183,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 1,
+        "thinking": true,
+        "compact_ms": 2.66
+      },
+      {
+        "used": 220,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 2,
+        "thinking": true,
+        "compact_ms": 3.61
+      },
+      {
+        "used": 258,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 3,
+        "thinking": true,
+        "compact_ms": 3.88
+      },
+      {
+        "used": 299,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 4,
+        "thinking": true,
+        "compact_ms": 4.94
+      },
+      {
+        "used": 259,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 5,
+        "thinking": false,
+        "compact_ms": 3.43
+      }
+    ],
+    "case": "reason",
+    "correct": true
+  },
+  {
+    "model": "qwen4-heretic",
+    "effort": "none",
+    "segment": 24,
+    "maximum": 120,
+    "output_tokens": 51,
+    "reasoning_chars": 0,
+    "finish": "stop",
+    "done": 1,
+    "ids": 1,
+    "usage_events": 1,
+    "compressions": [
+      {
+        "used": 184,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 1,
+        "thinking": false,
+        "compact_ms": 3.51
+      },
+      {
+        "used": 235,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 2,
+        "thinking": false,
+        "compact_ms": 3.38
+      }
+    ],
+    "case": "answer",
+    "correct": true
+  },
+  {
+    "model": "qwen4-heretic",
+    "effort": "none",
+    "segment": 24,
+    "maximum": 36,
+    "output_tokens": 36,
+    "reasoning_chars": 0,
+    "finish": "length",
+    "done": 1,
+    "ids": 1,
+    "usage_events": 1,
+    "compressions": [
+      {
+        "used": 185,
+        "total": 8192,
+        "threshold": 5734,
+        "rolls": 1,
+        "thinking": false,
+        "compact_ms": 3.24
+      }
+    ],
+    "case": "cap",
+    "correct": true
+  }
+]

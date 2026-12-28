@@ -37,6 +37,7 @@ def excerpts(text, limit=2000):
 
 class Window:
     def __init__(self, library, request, capacity=8192, *, direct_count=False, lookup_template=False):
+        self.field_plan = None
         self.lookup_template = lookup_template
         self.direct_count = direct_count
         self.db = library

@@ -230,12 +230,12 @@ function mountChat() {
 </form>
 </dialog>
 <details class="chat-cfg"><summary>Sampling &amp; system <span class="chat-cfg-indicator" data-cfg-active hidden>Overrides active</span></summary><div class="chat-cfg-grid">
- <div class="settings-field"><label for="chat-effort">Reasoning effort</label><select id="chat-effort" data-cfg="effort">${EFFORTS.map(e => `<option value="${e}">${e}</option>`).join("")}</select></div>
+ <div class="settings-field"><label for="chat-effort">Глубина рассуждения</label><select id="chat-effort" data-cfg="effort">${EFFORTS.map(e => `<option value="${e}">${e}</option>`).join("")}</select></div>
  <p class="chat-effort-note chat-wide" data-effort-note hidden></p>
  <div class="settings-field"><label for="chat-temp">Temperature</label><input id="chat-temp" type="number" min="0" max="2" step="0.05" inputmode="decimal" data-cfg="temperature" placeholder="model default"></div>
  <div class="settings-field"><label for="chat-topp">Top p</label><input id="chat-topp" type="number" min="0" max="1" step="0.05" inputmode="decimal" data-cfg="top_p" placeholder="model default"></div>
- <div class="settings-field"><label for="chat-maxtok">Max tokens (0: context)</label><input id="chat-maxtok" type="number" min="0" max="131072" step="1" inputmode="numeric" data-cfg="max_tokens" placeholder="0: context"></div>
- <div class="settings-field"><label for="chat-budget">Thinking budget</label><input id="chat-budget" type="number" min="0" max="131072" step="1" inputmode="numeric" data-extra="reasoning_budget_tokens" placeholder="model default"></div>
+ <div class="settings-field"><label for="chat-maxtok">Лимит всего ответа (0 — автопродолжение)</label><input id="chat-maxtok" type="number" min="0" max="131072" step="1" inputmode="numeric" data-cfg="max_tokens" placeholder="0 — до завершения"></div>
+ <div class="settings-field"><label for="chat-budget">Лимит рассуждения (0 — автоматически)</label><input id="chat-budget" type="number" min="0" max="131072" step="1" inputmode="numeric" data-extra="reasoning_budget_tokens" placeholder="model default"></div>
  <div class="settings-field"><label for="chat-topk">Top k</label><input id="chat-topk" type="number" min="0" step="1" inputmode="numeric" data-extra="top_k" placeholder="model default"></div>
  <div class="settings-field"><label for="chat-minp">Min p</label><input id="chat-minp" type="number" min="0" max="1" step="0.01" inputmode="decimal" data-extra="min_p" placeholder="model default"></div>
  <div class="settings-field"><label for="chat-repeat">Repeat penalty</label><input id="chat-repeat" type="number" min="0" max="2" step="0.01" inputmode="decimal" data-extra="repeat_penalty" placeholder="model default"></div>
@@ -692,6 +692,8 @@ function turnHTML(m, i, lastAsst) {
 }
 function statsOf(m) {
   const u = m.usage || {}, t = m.timings || {}, parts = [];
+  if (t.strata_rolls) parts.push("Сжатий " + t.strata_rolls);
+  if (m.limitReached) parts.push("Достигнут лимит ответа");
   const out = u.completion_tokens ?? t.predicted_n;
   if (out) parts.push(`${out} ток.`);
   if (t.predicted_per_second) parts.push(`${Number(t.predicted_per_second).toFixed(1)} ток/с`);
@@ -1165,6 +1167,13 @@ async function stream(c, asst, turn, signal) {
       if (!data || data === "[DONE]") continue;
       let j; try { j = JSON.parse(data); } catch { continue; }
       if (j.error) throw new Error((j.error && j.error.message) || "stream error");
+      if (j.strata_context) {
+        const ctx = j.strata_context;
+        paintContext(c, ctx, "Контекст сжат " + ctx.rolls + " раз. " +
+          (ctx.thinking ? "Рассуждение продолжается…" : "Продолжаю ответ…"));
+        turn.stats.textContent = "Сжатий " + ctx.rolls;
+      }
+      if (j.choices?.[0]?.finish_reason === "length") asst.limitReached = true;
       const d = (j.choices && j.choices[0] && j.choices[0].delta) || {};
       if (d.reasoning_content) {
         if (!thinkStartedAt) {

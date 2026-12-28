@@ -201,7 +201,13 @@ class SharedEngine:
                 args.extend(['--moe-cache-mib','256','--moe-cache-cpu-share','0.85'])
                 # Built-in Qwen4 MTP head. Only the draft KV is quantized.
                 if mtp:
-                    args.extend(['--spec-type', 'draft-mtp', '--spec-draft-n-max', '1',
+                    methods = 'draft-mtp'
+                    if '--chat-template-file' in args:
+                        # Try the recent prompt first. Qwen verifies draft tokens;
+                        # MTP remains available when a prefix has no match.
+                        methods = 'ngram-simple,draft-mtp'
+                        args.extend(['--spec-ngram-simple-size-n', '6', '--spec-ngram-simple-size-m', '6'])
+                    args.extend(['--spec-type', methods, '--spec-draft-n-max', '1',
                                  '-ctkd', 'q4_0', '-ctvd', 'q4_0', '--spec-draft-n-ubatch', '128'])
             if profile.get('vision'):
                 args.extend(['--mmproj', str(HOME/profile['vision']), '--image-max-tokens', '512'])
@@ -316,7 +322,7 @@ def prepare_messages(alias, messages):
 
 def serve_shared(bridge, port):
     from http.server import ThreadingHTTPServer
-    from serve import library
+    from serve import library, rolling
     from serve.context_window import Window
     from serve.context_background import Background
     engine = SharedEngine()
@@ -418,9 +424,18 @@ def serve_shared(bridge, port):
                         if is_freefall(requested,messages):
                             body['temperature']=0
                         body['model']=key
-                        body.pop('enable_thinking',None)
-                        if body.get('reasoning_effort')=='none':
-                            body.pop('reasoning_effort')
+                        segment=body.pop('strata_segment_tokens',None)
+                        if segment is not None and (type(segment) is not int or not 16<=segment<=CONTEXT):
+                            raise ValueError('Размер части должен быть от 16 до 8192 токенов.')
+                        can_roll=(not preview and requested!='qwen-local' and
+                                  not is_freefall(requested,messages) and rolling.eligible(body))
+                        thinking=False
+                        if can_roll:
+                            thinking=rolling.configure(body)
+                        else:
+                            body.pop('enable_thinking',None)
+                            if body.get('reasoning_effort')=='none':
+                                body.pop('reasoning_effort')
                     if not preview:
                         if chat:
                             db.prefill.cancel()
@@ -444,7 +459,7 @@ def serve_shared(bridge, port):
                                       lookup_template=engine.lookup_template and not desk)
                         source=body['messages']
                         mode=body.pop('context_mode','auto')
-                        search=db.prefill.search if mode=='auto' and not body.get('tools') else None
+                        search=db.prefill.search if mode=='auto' and not thinking and not body.get('tools') else None
                         info=window.prepare(body,session,preview,early_search=search)
                         info["bridge_lock_ms"]=lock_ms
                         indexed=info['origin']=='retrieval'
@@ -459,9 +474,47 @@ def serve_shared(bridge, port):
                                     info['prefill_id']=db.prefill.status()['id']
                             return self.json(200,dict(info,loaded=True))
                         body.setdefault('cache_prompt',True)
+                        if segment is None and window.field_plan is not None:
+                            from serve.field_completion import generate_field, stream_events
+                            result = generate_field(window.field_plan, body, backend_post)
+                            if result is not None:
+                                info.update(field=True,used=result['timings']['prompt_n'],
+                                            lookup_template=False,numeric_format=False)
+                                self.window_info=info
+                                if not body.get('stream'):
+                                    return self.json(200,result)
+                                self.send_response(200)
+                                self.send_header('Content-Type','text/event-stream')
+                                self.send_header('Cache-Control','no-cache')
+                                self.end_headers()
+                                self.close_connection=True
+                                usage=body.get('stream_options',{}).get('include_usage',False)
+                                for event in stream_events(result,usage):
+                                    self.wfile.write(event)
+                                self.wfile.flush()
+                                return
+                            info['field_fallback']=True
                         if body['cache_prompt'] and session:
                             db.prefill.remember(session,key,body['messages'])
                         self.window_info=info
+                        limit=body.get('max_tokens') or -1
+                        if (can_roll and not body.get("grammar") and not info.get("compact") and
+                                (thinking or segment or limit==-1 or limit>CONTEXT-info['used']-rolling.MARGIN)):
+                            def count(ms,kwargs):
+                                params={'messages':ms}
+                                if kwargs:
+                                    params['chat_template_kwargs']=kwargs
+                                try:
+                                    n=local_json('/v1/chat/completions/input_tokens',params)['input_tokens']
+                                    if type(n) is int and n>0:
+                                        return n
+                                except (OSError,ValueError,KeyError):
+                                    pass
+                                prompt=local_json('/apply-template',params)['prompt']
+                                return len(local_json('/tokenize',dict(content=prompt,parse_special=True,
+                                                                        add_special=False))['tokens'])
+                            return rolling.send(self,body,CONTEXT,count,
+                                                lambda part: rolling.request_events(HTTP,BASE,part),segment)
                     if preview:
                         return self.json(400,{'error':{'message':'Для этого клиента контекстом управляет приложение.'}})
                     return self.proxy(path,json.dumps(body,ensure_ascii=False).encode(),streaming=bool(body.get('stream')))

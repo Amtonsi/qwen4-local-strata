@@ -452,6 +452,8 @@ class HistorySearch:
         info.update(compact=bool(compact),normal_tokens=info['used'],used=used,origin='retrieval',kept=0,excerpts=len(lines),
                     retrieval_ms=round((time.perf_counter()-start)*1000,2))
         if lookup:
+            from serve.field_completion import plan_field
+            window.field_plan = plan_field(question, lines, body)
             body['chat_template_kwargs'] = {'strata_lookup': True}
             info['lookup_template'] = True
         if compact and compact[0]['content']=='Без Markdown.':
