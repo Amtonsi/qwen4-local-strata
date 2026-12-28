@@ -19,10 +19,9 @@ class IdeToolsTests(unittest.TestCase):
         self.assertEqual(info["mcp_url"], "http://127.0.0.1:64342/sse")
 
     def test_mcp_lists_ide_tools(self):
-        try:
-            tools = ide_tools.list_tools()
-        except ConnectionRefusedError:
+        if not ide_tools.detect()["mcp_running"]:
             self.skipTest("PyCharm MCP is not running")
+        tools = ide_tools.list_tools()
         self.assertIn("open_file_in_editor", tools)
         self.assertIn("get_file_problems", tools)
 
