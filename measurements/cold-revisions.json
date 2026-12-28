@@ -1,0 +1,142 @@
+{
+  "before_fix": [
+    {
+      "case": "original",
+      "version": "v1.1",
+      "expected": "312",
+      "output": "312",
+      "correct": true,
+      "cached": 0
+    },
+    {
+      "case": "original",
+      "version": "current",
+      "expected": "312",
+      "output": "874",
+      "correct": false,
+      "cached": 0
+    },
+    {
+      "case": "current",
+      "version": "current",
+      "expected": "918",
+      "output": "918",
+      "correct": true,
+      "cached": 0
+    },
+    {
+      "case": "current",
+      "version": "v1.1",
+      "expected": "918",
+      "output": "918",
+      "correct": true,
+      "cached": 0
+    },
+    {
+      "case": "leading-zero",
+      "version": "v1.1",
+      "expected": "Д-07",
+      "output": "Д-07",
+      "correct": true,
+      "cached": 0
+    },
+    {
+      "case": "leading-zero",
+      "version": "current",
+      "expected": "Д-07",
+      "output": "Д-07.\n\nЭто обозначение ячейки хранения. Янтарь — материал органический, но при",
+      "correct": false,
+      "cached": 0
+    },
+    {
+      "case": "rescheduled",
+      "version": "current",
+      "expected": "09:45",
+      "output": "11:30.\n\nПеренос на пятницу в 09:45 — это перенос",
+      "correct": false,
+      "cached": 0
+    },
+    {
+      "case": "rescheduled",
+      "version": "v1.1",
+      "expected": "09:45",
+      "output": "09:45",
+      "correct": true,
+      "cached": 0
+    }
+  ],
+  "after_fix": [
+    {
+      "case": "original",
+      "version": "v1.1",
+      "expected": "312",
+      "output": "312",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": true
+    },
+    {
+      "case": "original",
+      "version": "current",
+      "expected": "312",
+      "output": "312",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": true
+    },
+    {
+      "case": "current",
+      "version": "current",
+      "expected": "918",
+      "output": "918",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": false
+    },
+    {
+      "case": "current",
+      "version": "v1.1",
+      "expected": "918",
+      "output": "918",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": true
+    },
+    {
+      "case": "leading-zero",
+      "version": "v1.1",
+      "expected": "Д-07",
+      "output": "Д-07",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": true
+    },
+    {
+      "case": "leading-zero",
+      "version": "current",
+      "expected": "Д-07",
+      "output": "Д-07",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": true
+    },
+    {
+      "case": "rescheduled",
+      "version": "current",
+      "expected": "09:45",
+      "output": "09:45",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": false
+    },
+    {
+      "case": "rescheduled",
+      "version": "v1.1",
+      "expected": "09:45",
+      "output": "09:45",
+      "correct": true,
+      "cached": 0,
+      "original_quotes": true
+    }
+  ]
+}

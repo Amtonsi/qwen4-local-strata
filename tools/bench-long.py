@@ -71,7 +71,10 @@ def ask(url,key,tag,ms,*,warm_session=None):
     result=dict(case=tag,ttft_s=round(first,4),total_s=round(end,4),tokens=timing['prompt_n'],
         cached=timing['cache_n'],prompt_ms=timing['prompt_ms'],source_tokens=info.get('before'),
         origin=info.get('origin'),index_hit=info.get('index_hit'),answer=answer,correct=correct(tag,answer),
-        compact=info.get('compact',False),after_c=gpu_temperature())
+        compact=info.get('compact',False),numeric_format=info.get('numeric_format',False),
+        prepare_ms=info.get('prepare_ms'),
+        lookup_template=info.get('lookup_template',False),
+        retrieval_ms=info.get('retrieval_ms'),after_c=gpu_temperature())
     print(tag,result['ttft_s'],result['tokens'],result['correct'],repr(answer),flush=True)
     return result
 
@@ -81,8 +84,11 @@ def main():
     parser.add_argument('--output',type=Path,default=Path('long.local.json'))
     parser.add_argument('--unloaded',action='store_true',help='Measure one request including loading an already unloaded model')
     parser.add_argument('--warm',action='store_true',help='Check active slot reuse on a growing conversation')
+    parser.add_argument('--strict',action='store_true',help='Require all 15 cold prompts correct with first visible text below one second')
     parser.add_argument('--port',type=int,default=18080)
     args=parser.parse_args()
+    if args.strict and (args.repeat!=3 or args.warm or args.unloaded):
+        parser.error('--strict requires the complete cold prompt series')
     if args.repeat<1:parser.error('positive repeat required')
     url='http://127.0.0.1:'+str(args.port)
     def health():
@@ -135,7 +141,10 @@ def main():
             result=dict(model=key,compute=plan,n=len(rows),correct=sum(x['correct'] for x in rows),
                 under_1s=sum(t<1 for t in values),median_s=round(statistics.median(values),4),
                 p95_s=values[math.ceil(.95*len(values))-1])
-            args.output.write_text(json.dumps(dict(summary=result,requests=rows),ensure_ascii=False,indent=2)+'\n',encoding='utf8')
+            args.output.write_text(json.dumps(dict(summary=result,startup_probe=h.get('startup_probe'),
+                requests=rows),ensure_ascii=False,indent=2)+'\n',encoding='utf8')
     print(result)
     if result['correct']!=len(rows):raise SystemExit('Answer mismatch')
+    if args.strict and (len(rows)!=15 or result['under_1s']!=15):
+        raise SystemExit('Cold prompt target missed')
 if __name__=='__main__':main()

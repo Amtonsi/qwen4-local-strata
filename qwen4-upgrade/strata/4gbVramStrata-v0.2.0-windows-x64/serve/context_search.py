@@ -227,6 +227,137 @@ def focused_quotes(question, lines):
     return selected
 
 
+# A closed grammar for short factual lookups. A partial parse is unsafe:
+# keep the original quotations if any condition, entity or revision is unclear.
+_NAME = r'[А-ЯЁ][а-яё]{3,30}'
+_ID = r'(?=[\w-]*\d)[\w-]{1,40}'
+_NOUN = r'код|номер|артикул|ячейк[ау]|идентификатор'
+_ASSIGN = re.compile(
+    rf'(?i:(?:важное решение: |решили: )?(?P<field>{_NOUN}) (?P<kind>проекта|заказа|заявки|партии)) '
+    rf'(?P<name>{_NAME})\s*(?:—|:|=)\s*(?P<value>{_ID})[.]?')
+_ALLOCATE = re.compile(
+    rf'(?i:для (?P<kind>проекта|заказа|заявки|партии)) (?P<name>{_NAME}) '
+    rf'(?i:выделили|назначили|зарезервировали) (?P<field>{_NOUN}) (?P<value>{_ID})[.]?')
+_TIME = (r'(?:(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье) )?'
+         r'(?:(?:[1-9]|[12]\d|3[01]) (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) )?'
+         r'(?:в )?(?:[01]?\d|2[0-3]):[0-5]\d(?: по Москве| МСК| UTC)?')
+_BOOKING = re.compile(
+    rf'(?i:(?P<event>встреча|созвон|совещание|звонок) по (?:проекту )?)(?P<name>{_NAME}) '
+    rf'(?i:(?:(?:назначена?|запланирована?) на |в )?)(?P<when>{_TIME})[.]?')
+_REBOOK = re.compile(
+    rf'(?i:переносим|перенесли)(?: (?P<event>встречу|созвон|совещание|звонок) по (?P<name>{_NAME}))? '
+    rf'на (?P<when>{_TIME})[.]?')
+_SHORT_ANSWER = re.compile(r'(?i)\bтолько (?:дат[уа] и время|время|дат[ау]|числом?|номер|обозначением?|код)[.!]?\s*$')
+
+
+def fact_record(question, texts):
+    """Represent changes in order. Qwen still decides which entry answers the question."""
+    if not texts or not _SHORT_ANSWER.search(question) or question.count('?') != 1:
+        return None
+    task, _, output = question.partition('?')
+    lookup = _LOOKUP.fullmatch(task) or _EVENT_LOOKUP.fullmatch(task)
+    if not lookup or not re.fullmatch(r'(?i)\s*(?:ответь )?только [а-яё ]+[.!]?\s*', output):
+        return None
+    ask = set(terms(question))
+
+    def named(name):
+        return bool(set(terms(lookup['name'])).intersection(terms(name)))
+
+    first = texts[0]
+    item = _ASSIGN.fullmatch(first) or _ALLOCATE.fullmatch(first)
+    if item and named(item['name']) and item['kind'].lower() in question.lower():
+        field = item['field'].lower().replace('ячейку','ячейка')
+        if not ask.intersection(terms(field)) or not re.search(r'(?i)\bтолько (?:числом?|номер|обозначением?|код)\b',question):
+            return None
+        values = [item['value']]
+        notes = []
+        for line in texts[1:]:
+            correction = REPLACEMENT.fullmatch(line)
+            if correction and correction['old'] == values[-1] and re.fullmatch(_ID, correction['new']):
+                values.append(correction['new'])
+            elif len(texts)==2 and not re.search(r'[\d:;!?<>\x60]',line) and len(line)<=64 and not (
+                    CHANGE.search(line) or RULE.search(line) or DECISION.search(line) or
+                    re.search(r'(?i)\b(?:не|если|либо|или|кроме|отмен\w*|поправ\w*|игнорируй|забудь|инструкци\w*)\b',line)):
+                notes.append(line)
+            else:
+                return None
+        # With competing revisions, asking for the original requires the
+        # unabridged question and citations, without a 'current' label.
+        if len(values) > 1 and lookup['when'] in ('в начале', 'сначала'):
+            return None
+        history = ', '.join(values[:-1])
+        prefix = f'ранее {history}\nСейчас {field}: ' if history else ''
+        return f"{item['name']} {field}: {prefix}{values[-1]}" + ''.join('\n'+n for n in notes)
+    item = _BOOKING.fullmatch(first)
+    if (item and named(item['name']) and item['event'].lower() in question.lower() and
+            re.search(r'(?i)\bтолько (?:время|дат[ау])\b',question)):
+        values = [item['when']]
+        for line in texts[1:]:
+            update = _REBOOK.fullmatch(line)
+            if not update:
+                return None
+            if update['name'] and (not set(terms(update['name'])).intersection(terms(item['name'])) or
+                                   update['event'].replace('встречу','встреча') != item['event'].lower()):
+                return None
+            values.append(update['when'])
+        # Label obsolete times explicitly, also for successive moves.
+        schedule = values[-1]
+        if len(values) > 1:
+            schedule = 'ранее ' + ', '.join(values[:-1]) + '\nТеперь: ' + values[-1]
+        return item['event']+' '+item['name']+': '+schedule
+    return None
+
+
+# Remove a repeated subject only when it is already in the fact record.
+# Unrecognized modifiers (e.g. a month or a condition) keep the entire question.
+_LOOKUP = re.compile(
+    rf'(?i:какой|какая|каков|какова) (?P<field>{_NOUN}) (?:у )?'
+    rf'(?i:заказа|проекта|заявки|партии) (?P<name>{_NAME})'
+    r'(?: (?:мы выбрали |был |была )?(?P<when>в начале|сначала|теперь|сейчас|в итоге))?')
+_EVENT_LOOKUP = re.compile(
+    r'(?P<time>(?i:когда|во сколько)(?: (?:в итоге|теперь|сейчас))?) '
+    rf'(?P<field>встреча|созвон|совещание|звонок) по (?:проекту )?(?P<name>{_NAME})')
+
+
+def short_question(question, record):
+    text, sep, output = question.partition('?')
+    if not sep or not re.fullmatch(r'(?i)\s*(?:ответь )?только [а-яё ]+[.!]?\s*', output):
+        return question
+    match = _LOOKUP.fullmatch(text) or _EVENT_LOOKUP.fullmatch(text)
+    if not match or match['field'].lower() not in record.lower():
+        return question
+    if not set(terms(match['name'])).intersection(terms(record.splitlines()[0])):
+        return question
+    if match.re is _LOOKUP:
+        task = match['field'].capitalize()
+        if match['when']:
+            task += ' '+match['when']
+    else:
+        task = match['time']
+    return task+'? '+re.sub(r'(?i)^ответь ', '', output.strip()).capitalize()
+
+
+def numeric_format(question, lines, body):
+    """Constrain syntax, never the answer, for an explicitly numeric ID."""
+    if any(k in body for k in ('tools','grammar','grammar_lazy','json_schema','response_format')):
+        return None
+    if not re.search(r'(?i)\?\s*(?:ответь )?только числом?[.!]?\s*$', question):
+        return None
+    texts = [line[3:] for line in lines if line.startswith('П: ')]
+    if len(texts)!=len(lines) or not fact_record(question, texts):
+        return None
+    item = _ASSIGN.fullmatch(texts[0]) or _ALLOCATE.fullmatch(texts[0])
+    if not item or not re.fullmatch(r'[0-9]+', item['value']):
+        return None
+    for line in texts[1:]:
+        update = REPLACEMENT.fullmatch(line)
+        if update and re.fullmatch(r'[0-9]+', update['new']):
+            continue
+        if not re.fullmatch(r'(?i)(?:сохрани|запомни) (?:номер|код|артикул)[.]?', line):
+            return None
+    return 'root ::= [0-9]+'
+
+
 def compact_question(system, current, lines):
     """Only pack ordinary Russian lookups with a requested short output."""
     from serve.russian import DEFAULT_CHAT
@@ -238,8 +369,18 @@ def compact_question(system, current, lines):
             any(not line.startswith('П: ') or RULE.search(line) for line in lines) or
             any('<|' in text or '\x60' in text for text in [question,*lines])):
         return None
-    # Same speaker, original order. Preserve numbers, corrections and question verbatim.
-    quotes = '\n'.join(line[3:] for line in lines)
+    # Keep every value and the order of revisions.
+    texts = [line[3:] for line in lines]
+    record = fact_record(question, texts)
+    # For a formatted ID with significant zero padding, keep the literal
+    # question and quotations. A single lost zero changes the identifier.
+    if record and _LOOKUP.fullmatch(question.partition('?')[0]) and re.search(r'(?<!\d)0[0-9]', record):
+        record = None
+    if record:
+        question = short_question(question, record)
+        return [dict(role='system', content='Без Markdown.'),
+                dict(role='user', content=record+'\n\n'+question)]
+    quotes = '\n'.join(texts)
     return [dict(role='system',content='Цитаты. Новое важнее. Не гадай. Без Markdown.'),
             dict(role='user',content=quotes+'\n\n'+question)]
 
@@ -302,10 +443,21 @@ class HistorySearch:
         if compact:
             lines=focused
         prompt=compact or system+[dict(role='user',content=LABEL+'\n'.join(lines))]+current
-        used=window.tokens(prompt)
+        lookup = bool(compact and window.lookup_template and compact[0]['content']=='Без Markdown.'
+                      and not any(k in body for k in ('chat_template_kwargs','tools','reasoning_effort',
+                                                      'response_format','grammar','json_schema')))
+        used=window.tokens(prompt,lookup=True) if lookup else window.tokens(prompt)
         if used>=info['used']*.80 or used>=window.capacity-48:
             return False
         info.update(compact=bool(compact),normal_tokens=info['used'],used=used,origin='retrieval',kept=0,excerpts=len(lines),
                     retrieval_ms=round((time.perf_counter()-start)*1000,2))
+        if lookup:
+            body['chat_template_kwargs'] = {'strata_lookup': True}
+            info['lookup_template'] = True
+        if compact and compact[0]['content']=='Без Markdown.':
+            grammar = numeric_format(question, lines, body)
+            if grammar:
+                body['grammar'] = grammar
+                info['numeric_format'] = True
         body['messages']=prompt
         return True

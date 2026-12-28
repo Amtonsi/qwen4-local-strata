@@ -6,11 +6,13 @@
 
 [Источники и лицензии](docs/SOURCES.md) · [Модели и SHA-256](docs/MODELS.md) · [Все замеры](docs/PERFORMANCE.md) · [Установка и тесты](docs/SETUP.md)
 
-[Скачать выпуск для Windows x64](https://github.com/Amtonsi/qwen4-local-strata/releases/latest) · [Ускорение в 1.1](docs/TTFT.md) · [Изменения 1.0](docs/RELEASE-1.0.md) · [Проверки Windows](https://github.com/Amtonsi/qwen4-local-strata/actions/workflows/windows.yml)
+[Скачать выпуск для Windows x64](https://github.com/Amtonsi/qwen4-local-strata/releases/latest) · [Версия 1.2 и все 15 ответов](docs/COLD-15.md) · [Ускорение в 1.1](docs/TTFT.md) · [Изменения 1.0](docs/RELEASE-1.0.md) · [Проверки Windows](https://github.com/Amtonsi/qwen4-local-strata/actions/workflows/windows.yml)
 
 ## Что получилось
 
-В [серии из 15 запросов по длинным диалогам](docs/TTFT.md) Heretic ответила верно 15 раз. Медиана времени до первого текста при пустом кэше запроса составила **1,006 с** вместо 1,270 с. Сокращение на 20,8 %. Быстрее секунды пришло 7 из 15 ответов. Первый запрос [с загрузкой весов](measurements/long-startup.json) занял 9,596 с до первого текста.
+В [версии 1.2](docs/COLD-15.md) **15 из 15** ответов Heretic начались менее чем за секунду при холодном кэше запроса. Все ответы прошли проверку. Медиана снизилась с 1,0059 до **0,8153 с**, максимум составил **0,8973 с**. В [версии 1.1](docs/TTFT.md) в секунду укладывались 7 из 15.
+
+Это пять синтетических диалогов в трёх порядках. Веса уже загружены, кэш контекста пуст. Strata отбирает факты, Qwen генерирует ответ. За секунду полностью завершились 4 из 15 ответов. [Замер с загрузкой весов в 1.1](measurements/long-startup.json) занял 9,596 с до первого текста. [Все эксперименты](measurements/cold-15.json) и [проверка на других вопросах](measurements/cold-revisions.json) доступны для сравнения.
 
 ![Виджет Strata для Windows с показателями GPU](docs/widget.png)
 

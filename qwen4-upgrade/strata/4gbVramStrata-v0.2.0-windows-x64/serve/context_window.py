@@ -36,7 +36,9 @@ def excerpts(text, limit=2000):
 
 
 class Window:
-    def __init__(self, library, request, capacity=8192):
+    def __init__(self, library, request, capacity=8192, *, direct_count=False, lookup_template=False):
+        self.lookup_template = lookup_template
+        self.direct_count = direct_count
         self.db = library
         self.request = request
         self.capacity = capacity
@@ -44,7 +46,7 @@ class Window:
         self.cache = {}
         self.scope = None
 
-    def tokens(self, messages):
+    def tokens(self, messages, *, lookup=False):
         if not messages:
             return 0
         images = 0
@@ -55,15 +57,35 @@ class Window:
                 images += sum(1 for p in c if isinstance(p, dict) and p.get('type')=='image_url')
                 m = {**m, 'content': plain(m)}
             normalized.append(m)
+        payload = {'messages': normalized}
+        if lookup:
+            payload['chat_template_kwargs'] = {'strata_lookup': True}
         key = fingerprint(normalized), images
+        if lookup:
+            key = ('lookup',key)
         if key not in self.cache and self.scope:
             cached = self.db.background.count_for((self.scope,key))
             if cached is not None:
                 self.cache[key] = cached
         if key not in self.cache:
-            prompt = self.request('/apply-template', {'messages': normalized})['prompt']
-            parts = self.request('/tokenize', {'content': prompt, 'parse_special': True, 'add_special': False})
-            self.cache[key] = len(parts['tokens']) + 560 * images
+            count = None
+            if self.direct_count and not images and all(
+                    m.get('role') in ('system', 'user', 'assistant') and
+                    isinstance(m.get('content'), str) and set(m) == {'role','content'}
+                    for m in messages):
+                try:
+                    reply = self.request('/v1/chat/completions/input_tokens', payload)
+                    value = reply.get('input_tokens') if isinstance(reply, dict) else None
+                    if type(value) is int and value > 0:
+                        count = value
+                except (OSError, ValueError):
+                    # Older llama-server builds have no input_tokens endpoint.
+                    self.direct_count = False
+            if count is None:
+                prompt = self.request('/apply-template', payload)['prompt']
+                parts = self.request('/tokenize', {'content': prompt, 'parse_special': True, 'add_special': False})
+                count = len(parts['tokens'])
+            self.cache[key] = count + 560 * images
             if self.scope:
                 self.db.background.remember((self.scope,key), self.cache[key])
         return self.cache[key]

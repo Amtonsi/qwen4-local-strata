@@ -5,6 +5,7 @@ from pathlib import Path
 import socket
 import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.request
@@ -57,6 +58,31 @@ def compute_profile(key, profile, mode):
     return choice
 
 
+def backend_post(path, data):
+    req = urllib.request.Request(BASE+path, json.dumps(data).encode(),
+                                 {'Content-Type':'application/json'})
+    with HTTP.open(req, timeout=25) as response:
+        return json.load(response)
+
+
+def probe_backend(post):
+    """Exercise a real batch once at explicit load. Discard both output and KV."""
+    started = time.perf_counter()
+    try:
+        try:
+            post('/completion', dict(prompt='Local engine startup diagnostics. Check execution of a batch '
+                 'with a sequence of independent words: oak copper river garden amber forest stone cloud '
+                 'lake glass silver pine clay paper sun water sand.', n_predict=1, cache_prompt=False,
+                 temperature=0, stream=False, id_slot=0))
+        finally:
+            erased = post('/slots/0?action=erase', {}).get('n_erased')
+        if type(erased) is not int or erased <= 0:
+            raise RuntimeError('Empty startup slot could not be verified')
+    except (OSError, ValueError, AttributeError) as exc:
+        raise RuntimeError('Startup probe or slot reset failed') from exc
+    return dict(erased=erased, ms=round((time.perf_counter()-started)*1000,2))
+
+
 class SharedEngine:
     def __init__(self):
         self.profiles = json.loads(CONFIG.read_text(encoding='utf-8-sig'))
@@ -70,6 +96,8 @@ class SharedEngine:
         self.busy = 0
         self.mtp = False
         self.compute = 'stock'
+        self.lookup_template = False
+        self.startup_probe = None
         self.job = win32job.CreateJobObject(None, f"StrataLocal-{os.getpid()}")
         cls = win32job.JobObjectExtendedLimitInformation
         info = win32job.QueryInformationJobObject(self.job, cls)
@@ -85,7 +113,8 @@ class SharedEngine:
     def health(self):
         state = self.status()
         profile = self.profiles[self.selected]
-        return dict(model=profile['label'], model_id=self.selected, compute=self.compute, max_context=CONTEXT,
+        return dict(model=profile['label'], model_id=self.selected, compute=self.compute, lookup_template=self.lookup_template,
+                    startup_probe=self.startup_probe, max_context=CONTEXT,
                     images=bool(profile.get('vision')), loaded=state == 'loaded', mtp=self.mtp and state=='loaded',
                     status='ok' if state == 'loaded' else state, error=self.error,
                     image_generation=False, api_monitor=False, api_key=False,
@@ -109,10 +138,12 @@ class SharedEngine:
         self.state = 'unloaded'
         self.mtp = False
         self.compute = 'stock'
+        self.lookup_template = False
+        self.startup_probe = None
         self.process = None
         self.error = ''
 
-    def load(self, key, cpu_vision=False, fast=True, mtp=True, optimize=True):
+    def load(self, key, cpu_vision=False, fast=True, mtp=True, optimize=True, probe=False):
         if key not in self.profiles:
             raise ValueError('Модель отсутствует в списке Strata.')
         if self.selected == key and self.status() == 'loaded':
@@ -127,6 +158,7 @@ class SharedEngine:
         self.selected = key
         self.state = 'loading'
         plan = 'stock'
+        template_dir = None
         try:
             with socket.socket() as guard:
                 guard.bind(('127.0.0.1', PORT))
@@ -146,6 +178,20 @@ class SharedEngine:
                 if optimize and mtp:
                     plan = compute_profile(key, profile, args[args.index('--load-mode')+1])
                 if plan != 'stock':
+                    from serve.lookup_template import read_template
+                    template = read_template(weights)
+                    if template:
+                        try:
+                            template_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+                            path = Path(template_dir.name)/'lookup.jinja'
+                            path.write_text(template, encoding='utf8', newline='\n')
+                            args.extend(['--chat-template-file',str(path)])
+                            if probe:
+                                # Slot erase requires a directory. No save or restore, and
+                                # the temporary directory is removed before serving chats.
+                                args.extend(['--slot-save-path',template_dir.name])
+                        except OSError:
+                            pass
                     # One slot can still reuse a growing KV prefix. Avoid saving
                     # ~69 MiB to RAM each time an unrelated prompt replaces it.
                     args[args.index('--cache-ram')+1] = '0'
@@ -176,9 +222,12 @@ class SharedEngine:
                 try:
                     with HTTP.open(BASE+'/health',timeout=2) as response:
                         if json.load(response).get('status')=='ok':
+                            if '--slot-save-path' in args:
+                                self.startup_probe = probe_backend(backend_post)
                             tmp=CHOICE.with_suffix('.tmp')
                             tmp.write_text(key,encoding='utf8')
                             os.replace(tmp,CHOICE)
+                            self.lookup_template = '--chat-template-file' in args
                             self.compute=plan
                             self.mtp=fast and mtp
                             self.state='loaded'
@@ -208,6 +257,9 @@ class SharedEngine:
             self.error=str(error)
             self.state='failed'
             raise RuntimeError(self.error) from error
+        finally:
+            if template_dir is not None:
+                template_dir.cleanup()
 
     def change(self,path,body):
         if not self.lock.acquire(blocking=False):
@@ -219,7 +271,7 @@ class SharedEngine:
                     raise RuntimeError('Модель занята или выбор изменился.')
                 self.stop()
             else:
-                self.load(key)
+                self.load(key, probe=True)
             return {'ok':True,'model':key}
         finally:
             self.lock.release()
@@ -271,7 +323,7 @@ def serve_shared(bridge, port):
     def local_json(path,data):
         request=urllib.request.Request(BASE+path,data=json.dumps(data,ensure_ascii=False).encode(),
                                        headers={'Content-Type':'application/json'})
-        if path not in ('/apply-template','/tokenize'):
+        if path not in ('/apply-template','/tokenize','/v1/chat/completions/input_tokens'):
             raise ValueError("Подготовка контекста поддерживает только подсчёт токенов.")
         with HTTP.open(request,timeout=20) as response:
             return json.load(response)
@@ -387,7 +439,9 @@ def serve_shared(bridge, port):
                         reserve=max(0,min(4096,int(body.get('max_tokens',0)))) if desk else 0
                         if desk:
                             session='desk:'+session
-                        window=Window(library.shared(),local_json,CONTEXT-reserve)
+                        window=Window(library.shared(),local_json,CONTEXT-reserve,
+                                      direct_count=bool(session and not preview and not body.get('tools')),
+                                      lookup_template=engine.lookup_template and not desk)
                         source=body['messages']
                         mode=body.pop('context_mode','auto')
                         search=db.prefill.search if mode=='auto' and not body.get('tools') else None
