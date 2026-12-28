@@ -16,12 +16,12 @@ import uuid
 
 from serve import access as access_module
 from serve.documents import parse_uploaded_document
-from serve import subagents
+from serve import subagents, paths
 
 ROOT = Path(__file__).resolve().parents[2]
-MANAGED_PYTHON = (Path.home() / "AppData/Roaming/kimi-desktop/daimon-share/daimon/runtime/python/.venv/Scripts/python.exe")
-FFMPEG = Path(r"F:\LocalAI\QwenLocal\media-tools\bin\ffmpeg.exe")
-FFPROBE = Path(r"F:\LocalAI\QwenLocal\media-tools\bin\ffprobe.exe")
+MANAGED_PYTHON = paths.PYTHON
+FFMPEG = paths.path("ffmpeg","QwenLocal/media-tools/bin/ffmpeg.exe")
+FFPROBE = paths.path("ffprobe","QwenLocal/media-tools/bin/ffprobe.exe")
 WORKER = ROOT.parent / "document_worker.py"
 OUT = ROOT.parent / "strata-data"
 MAX_OUTPUT = 16000
@@ -196,7 +196,7 @@ class LocalToolHub:
             raise RuntimeError(result["stderr"] or result["stdout"])
         return {"stopped": pid}
 
-    def list_directory(self, path="F:\\LocalAI", limit=200):
+    def list_directory(self, path=paths.WORKSPACE, limit=200):
         root = self._path(path)
         if not root.is_dir():
             raise NotADirectoryError(root)
@@ -265,10 +265,10 @@ class LocalToolHub:
                     break
         return rows
 
-    def run_command(self, command, cwd="F:\\LocalAI", timeout=120):
+    def run_command(self, command, cwd=paths.WORKSPACE, timeout=120):
         return self._run(["cmd.exe", "/d", "/c", command], cwd=self._path(cwd), timeout=timeout)
 
-    def run_python(self, code, cwd="F:\\LocalAI", timeout=120):
+    def run_python(self, code, cwd=paths.WORKSPACE, timeout=120):
         return self._run([MANAGED_PYTHON, "-c", code], cwd=self._path(cwd), timeout=timeout)
 
     def run_tests(self, path, runner="pytest", timeout=120):
@@ -502,7 +502,7 @@ class LocalToolHub:
         from serve import ide_tools
         return ide_tools.call_tool(tool, arguments or {})
 
-    def subagent_start(self, prompt, role="coder", workspace="F:\\LocalAI"):
+    def subagent_start(self, prompt, role="coder", workspace=paths.WORKSPACE):
         return subagents.shared().start(prompt, role, workspace)
 
     def subagent_list(self):

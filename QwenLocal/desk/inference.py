@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 import http.client
+import hashlib
 import io
 import json
 import os
@@ -28,9 +29,16 @@ def next_profile():
     return active_profile
 
 
-def request(path, body=None, timeout=8):
+def headers_for(session=None):
+    headers={'Content-Type':'application/json'}
+    if session is not None:
+        headers['X-Session-Id']=hashlib.sha256(str(session).encode('utf8')).hexdigest()
+    return headers
+
+
+def request(path, body=None, timeout=8, session=None):
     raw = json.dumps(body, ensure_ascii=False).encode() if body is not None else None
-    req = urllib.request.Request(BASE + path, data=raw, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(BASE + path, data=raw, headers=headers_for(session))
     return HTTP.open(req, timeout=timeout)
 
 
@@ -110,7 +118,7 @@ def count_tokens(text):
 
 
 @contextmanager
-def cancellable_completion(payload, cancelled):
+def cancellable_completion(payload, cancelled, session=None):
     """Use the local model HTTP stream and interrupt a blocked read on Stop."""
     if cancelled.is_set():
         raise InterruptedError
@@ -125,7 +133,7 @@ def cancellable_completion(payload, cancelled):
     connection.response_class = response_class
     try:
         connection.request("POST", "/v1/chat/completions", json.dumps(payload, ensure_ascii=False).encode(),
-                           {"Content-Type": "application/json", "Connection": "close"})
+                           {**headers_for(session), "Connection": "close"})
         with connection.getresponse() as response:
             if response.status >= 400:
                 reason = response.read(2000).decode(errors="replace")
@@ -165,7 +173,7 @@ class CancellableReader(io.RawIOBase):
         super().close()
 
 
-def chat(messages, max_tokens=1400, temperature=.55, response_format=None, cancelled=None):
+def chat(messages, max_tokens=1400, temperature=.55, response_format=None, cancelled=None, session=None):
     start(vision=any(isinstance(m.get("content"),list) and any(p.get("type")=="image_url" for p in m["content"]) for m in messages),
           cancelled=cancelled)
     if active_context<=2048:
@@ -177,8 +185,8 @@ def chat(messages, max_tokens=1400, temperature=.55, response_format=None, cance
     if response_format:
         payload["response_format"]=response_format
     try:
-        channel = (request("/v1/chat/completions",payload,600) if cancelled is None
-                   else cancellable_completion(payload,cancelled))
+        channel = (request("/v1/chat/completions",payload,600,session) if cancelled is None
+                   else cancellable_completion(payload,cancelled,session))
         with channel as response:
             for line in response:
                 if not line.startswith(b"data:"): continue

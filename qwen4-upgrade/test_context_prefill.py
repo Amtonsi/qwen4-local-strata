@@ -91,6 +91,20 @@ class PrefillTests(unittest.TestCase):
             self.assertFalse(history_only(self.data+[msg]))
         self.assertFalse(history_only([dict(role='user',content='only draft')]))
 
+    def test_small_batches_and_unknown_sensor(self):
+        p=self.worker()
+        p.telemetry=lambda:{'mode':'light'}
+        p.schedule('a','m',self.data)
+        self.wait(p,'ready')
+        self.assertEqual(len(self.calls[0]),128)
+        self.assertEqual(bytes(self.calls[-1]),b'a'*640+b'ok')
+        p.cancel()
+        self.calls.clear()
+        p.telemetry=lambda:None
+        p.schedule('a','m',self.data)
+        self.wait(p,'idle')
+        self.assertFalse(self.calls)
+
     def test_hot_gpu_cancels_without_waiting(self):
         p=self.worker(temperature=lambda:89)
         p.schedule('a','m',self.data)

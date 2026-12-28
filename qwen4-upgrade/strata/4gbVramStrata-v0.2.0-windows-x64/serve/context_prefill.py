@@ -32,7 +32,8 @@ def gpu_temperature():
 
 class Prefill:
     """One pending history. A foreground request cancels all remaining batches."""
-    def __init__(self, db, request, complete, available, capacity, batch=512, temperature=None):
+    def __init__(self, db, request, complete, available, capacity, batch=512, temperature=None, telemetry=None):
+        self.telemetry=telemetry
         self.temperature = temperature
         self.db, self.request, self.complete = db, request, complete
         self.available, self.capacity, self.batch = available, capacity, batch
@@ -106,6 +107,20 @@ class Prefill:
             del job, history
 
     def cool(self, epoch):
+        if self.telemetry:
+            for _ in range(16):
+                metrics=self.telemetry()
+                if not metrics:
+                    return False
+                with self.guard:
+                    if not self.valid(epoch):
+                        return False
+                    if metrics['mode']!='cooling':
+                        self.stage='reading'
+                        return True
+                    self.stage='cooling'
+                    self.guard.wait_for(lambda: not self.valid(epoch),timeout=1)
+            return False
         if self.temperature is None:
             return True
         temp = self.temperature()
@@ -163,18 +178,24 @@ class Prefill:
             self.total = len(ids)
             self.stage = 'reading'
             self.recent = None
-        for start in range(0,len(ids),self.batch):
+        start=0
+        while start<len(ids):
             if not self.valid(epoch) or not self.available(model):
                 return 'idle'
             if not self.cool(epoch) or not self.valid(epoch) or not self.available(model):
                 return 'idle'
-            end = min(len(ids), start+self.batch)
+            metrics=self.telemetry() if self.telemetry else None
+            if self.telemetry and (not metrics or metrics['mode']=='cooling'):
+                return 'idle'
+            light=metrics and metrics['mode']=='light'
+            end = min(len(ids), start+(min(self.batch,128) if light else self.batch))
             self.complete(ids[:end])
             with self.guard:
                 if not self.valid(epoch):
                     return 'idle'
                 self.done = end
-            time.sleep(.025)
+            start=end
+            time.sleep(.15 if light else .025)
         return 'ready'
 
     def status(self):

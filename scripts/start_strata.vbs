@@ -1,8 +1,12 @@
 Option Explicit
-Dim shell
+Dim shell, fs, root, exe, script, custom
 Set shell = CreateObject("WScript.Shell")
-shell.CurrentDirectory = "F:\LocalAI\qwen4-upgrade\strata\4gbVramStrata-v0.2.0-windows-x64"
-shell.Environment("PROCESS")("STRATA_CONFIG_HOME") = "F:\LocalAI\config"
-shell.Environment("PROCESS")("HF_HOME") = "F:\LocalAI\cache\huggingface"
-shell.Environment("PROCESS")("STRATA_BACKEND") = "shared"
-shell.Run """C:\Python314\pythonw.exe"" ""F:\LocalAI\qwen4-upgrade\strata\4gbVramStrata-v0.2.0-windows-x64\serve\magnitude_bridge.py"" --config ""F:\LocalAI\config\strata-models.json"" --port 18080", 0, True
+Set fs = CreateObject("Scripting.FileSystemObject")
+root = fs.GetParentFolderName(fs.GetParentFolderName(WScript.ScriptFullName))
+shell.CurrentDirectory = root
+exe = root & "\.venv\Scripts\pythonw.exe"
+custom = root & "\config\python.local.txt"
+If fs.FileExists(custom) Then exe = Trim(fs.OpenTextFile(custom, 1).ReadLine)
+If Not fs.FileExists(exe) Then exe = "pythonw.exe"
+script = root & "\scripts\supervise.py"
+shell.Run """" & exe & """ -X utf8 """ & script & """", 0, True

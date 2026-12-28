@@ -81,8 +81,8 @@ sealed class OrbWindow:Form {
         else {g.DrawLine(pen,x,y-8,x,y+8);g.DrawLines(pen,new[]{new Point(x-7,y-1),new Point(x,y-8),new Point(x+7,y-1)});}break;
       case "model":
         for(int i=-1;i<=1;i++)g.DrawLines(pen,new[]{new Point(16,y+i*4-2),new Point(23,y+i*4+1),new Point(30,y+i*4-2)});
-        LabelAt(g,profile=="qwen4-standard"?"Qwen 4   /   Обычная":profile=="qwen4-heretic"?"Qwen 4   /   Heretic":"Qwen 4",semibold,fg,new Rectangle(42,0,w-132,h));
-        LabelAt(g,profile=="qwen4-standard"?"Зрение":profile==""?"":"Текст",small,muted,new Rectangle(w-94,0,56,h),true);
+        LabelAt(g,!connected?"Запустить Strata":profile=="qwen4-standard"?"Qwen 4   /   Обычная":profile=="qwen4-heretic"?"Qwen 4   /   Heretic":"Qwen 4",semibold,fg,new Rectangle(42,0,w-132,h));
+        LabelAt(g,!connected?"":profile=="qwen4-standard"?"Зрение":profile==""?"":"Текст",small,muted,new Rectangle(w-94,0,56,h),true);
         g.DrawLines(pen,new[]{new Point(w-29,y-2),new Point(w-24,y+3),new Point(w-19,y-2)});break;
       case "expand":
         int k=extra>0?-1:1;
@@ -152,6 +152,7 @@ sealed class OrbWindow:Form {
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){using(var p=new Pen(edge))e.Graphics.DrawRectangle(p,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);}
  }
  void SelectModel(){
+    if(!connected){Recover(true);Health();return;}
     var m=new ContextMenuStrip{ShowImageMargin=false,Font=semibold,BackColor=surface,ForeColor=ink,Renderer=new MenuPaint()};
     m.Items.Add("Обычная   ·   Текст и изображения",null,(s,e)=>Switch("qwen4-standard"));
     m.Items.Add("Heretic   ·   Только текст",null,(s,e)=>Switch("qwen4-heretic"));
@@ -165,17 +166,49 @@ sealed class OrbWindow:Form {
     finally{switching=false;LayoutWindow();Health();}
  }
  StringContent Payload(object value){return new StringContent(json.Serialize(value),System.Text.Encoding.UTF8,"application/json");}
+ string gpuLine="GPU  ·  ожидание данных";
+ Color gpuColor=Color.FromArgb(155,155,155);
+ DateTime nextRestart=DateTime.MinValue;
+ void Recover(bool manual){
+    if(preview||connected||(!manual&&DateTime.UtcNow<nextRestart))return;
+    nextRestart=DateTime.UtcNow.AddSeconds(45);
+    try{
+        string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"start_strata.vbs");
+        if(!File.Exists(file))throw new FileNotFoundException();
+        var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"wscript.exe"),"//B \""+file+"\"");
+        start.CreateNoWindow=true;start.UseShellExecute=false;
+        using(Process.Start(start)){}
+        status="Запуск…";Flash("Ожидаю службу Strata");
+    }catch{status="Нет связи";Flash("Проверьте start_strata.vbs");}
+ }
+ void ReadGpu(Json js){
+    object item;
+    gpuColor=muted;
+    gpuLine="GPU  ·  нет данных";
+    if(!js.TryGetValue("gpu",out item)||!(item is Json))return;
+    var gpu=(Json)item;
+    int temp=Convert.ToInt32(gpu["celsius"]);
+    string mode=(string)gpu["mode"];
+    gpuColor=mode=="cooling"?Color.Salmon:mode=="light"?Color.Wheat:muted;
+    gpuLine="GPU "+temp+" °C    ·    VRAM "+gpu["used_mib"]+" / "+gpu["total_mib"]+" МиБ";
+    if(mode=="cooling")gpuLine+="    ·    Пауза фона";
+    else if(mode=="light")gpuLine+="    ·    Лёгкий режим";
+ }
  async void Health(){
     if(check||switching)return;check=true;
     try{
       using(var c=new CancellationTokenSource(3000))
       using(var r=await http.GetAsync(api+"/health",c.Token)){
         var js=json.Deserialize<Json>(await r.Content.ReadAsStringAsync());
+        if(!js.ContainsKey("service")||(string)js["service"]!="llama.cpp CUDA"){
+            connected=false;loaded=false;status="Порт занят";gpuLine="Проверьте порт 18080";return;
+        }
+        ReadGpu(js);
         if(!switching){bool refresh=!loaded||profile!=(string)js["model_id"];profile=(string)js["model_id"];loaded=(bool)js["loaded"];connected=true;if(refresh&&loaded)Later();
             status=loaded?"Готова":(string)js["status"]=="loading"?"Загрузка…":(string)js["status"]=="failed"?"Сбой модели":"По запросу";}
       }
-    }catch{connected=false;status="Нет связи";}
-    finally{check=false;if(!IsDisposed){if(connected&&!restored)RestoreChat();if(loaded&&meter=="—")Later();buttons["model"].Invalidate();Invalidate();}}
+    }catch{connected=false;loaded=false;status="Нет связи";gpuLine="Нажмите на модель для запуска";Recover(false);}
+    finally{check=false;if(!IsDisposed){if(connected&&!restored&&!preview)RestoreChat();if(loaded&&meter=="—")Later();buttons["model"].Invalidate();Invalidate();}}
  }
  int completionTokens;
  double generationRate;
@@ -275,6 +308,7 @@ sealed class OrbWindow:Form {
     if(busy){if(cancel!=null)cancel.Cancel();return;}
     if(restoring){Flash("Загрузка переписки…");return;}
     string q=input.Text.Trim();if(q.Length==0||switching)return;
+    if(!connected&&!preview){Recover(true);Health();return;}
     busy=true;hasReply=true;failed=false;error="";question=q;generationRate=0;completionTokens=0;input.Clear();output.Clear();elapsed.Restart();
     cancel=new CancellationTokenSource();var token=cancel.Token;LayoutWindow();
     try{
@@ -390,6 +424,7 @@ sealed class OrbWindow:Form {
     using(var brush=new SolidBrush(dot))g.FillEllipse(brush,89,52,7,7);
     LabelAt(g,busy?"Отвечаю…":compact&&switching?"Загрузка…":status,small,muted,new Rectangle(102,42,compact?86:200,26));
     if(compact)return;
+    LabelAt(g,gpuLine,small,gpuColor,new Rectangle(24,64,368,22),true);
     LabelAt(g,summarized?"Со сводкой":"Контекст",small,muted,new Rectangle(189,14,132,28),true);
     LabelAt(g,meter,small,ink,new Rectangle(183,42,144,26),true);
     if(!hasReply){
@@ -447,7 +482,7 @@ sealed class OrbWindow:Form {
       if(restore!=null&&restore.WaitOne(0))DisplayWindow();
       if(!Visible||WindowState==FormWindowState.Minimized)return;
       frame++;if(frame%4==0&&!compact)Invalidate(new Rectangle(128,388+extra,264,32));
-      if(frame%20==0)Health();
+      if(frame%(connected?12:6)==0)Health();
     };
     Shown+=(s,e)=>{motion.Start();timer.Start();Health();input.Focus();if(preview)Preview();};
     FormClosing+=(s,e)=>{if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;HideWindow();}};

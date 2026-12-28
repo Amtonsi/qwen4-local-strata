@@ -96,3 +96,17 @@ class ColdStartTests(unittest.TestCase):
         _,out,_=self.run_query()
         self.assertIn('Никогда не удаляй',out[1]['content'])
         self.assertLessEqual(out[1]['content'].count('Принято.'),1)
+
+    def test_summary_skips_unused_index(self):
+        self.data[-1]['content']='Сделай сводку диалога'
+        self.assertFalse(self.run_query()[0])
+        self.assertIsNone(self.search.index)
+
+    def test_rescheduled_after_neutral_messages(self):
+        self.data[49]['content']='Встреча по проекту Кедр назначена на среду в 14:00.'
+        self.data[81]['content']='Первая поставка прибыла.'
+        self.data[55]['content']='Переносим на четверг в 16:00.'
+        self.data[-1]['content']='Во сколько в итоге встреча по Кедру? Только время.'
+        self.assertIn('16:00',self.run_query()[1][1]['content'])
+        self.data[53]['content']='Созвон по проекту Сосна назначен на пятницу в 12:30.'
+        self.assertNotIn('16:00',self.run_query()[1][1]['content'])

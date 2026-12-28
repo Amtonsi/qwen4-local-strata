@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from serve.paths import WORKSPACE
 from pathlib import Path
 import threading
 import time
@@ -36,7 +37,7 @@ class SubagentManager:
         server = types.SimpleNamespace(name="subagents")
         return {tool["name"]: (server, tool["name"]) for tool in SCHEMAS}
 
-    def start(self, prompt, role="coder", workspace="F:\\LocalAI"):
+    def start(self, prompt, role="coder", workspace=WORKSPACE):
         if not str(prompt).strip():
             raise ValueError("Задание субагенту не должно быть пустым")
         if role not in ("coder", "explore", "plan", "review", "documents", "video"):

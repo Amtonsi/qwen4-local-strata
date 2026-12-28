@@ -239,7 +239,9 @@ def serve_shared(bridge, port):
             raise ValueError("Подготовка контекста поддерживает только подсчёт токенов.")
         with HTTP.open(request,timeout=20) as response:
             return json.load(response)
-    from serve.context_prefill import Prefill,gpu_temperature
+    from serve.context_prefill import Prefill
+    from serve.gpu_monitor import Monitor
+    gpu=Monitor()
     from serve.context_search import HistorySearch
     engine.answering = 0
     turn = [0]
@@ -268,7 +270,7 @@ def serve_shared(bridge, port):
         def do_GET(self):
             path = self.path.split('?')[0].rstrip('/') or '/'
             if path in ('/health','/v1/status'):
-                return self.json(200,dict(engine.health(),prefill=db.prefill.status()))
+                return self.json(200,dict(engine.health(),prefill=db.prefill.status(),gpu=gpu.snapshot()))
             if path == '/api/models':
                 return self.json(200,engine.models())
             if path == '/v1/models':
@@ -304,7 +306,9 @@ def serve_shared(bridge, port):
                 if path.startswith('/api/models/'):
                     db.prefill.cancel()
                     return self.json(200,engine.change(path,body))
+                wait_start=time.perf_counter()
                 with engine.lock:
+                    lock_ms=round((time.perf_counter()-wait_start)*1000,3)
                     key=engine.selected
                     requested=body.get('model')
                     if requested in engine.profiles:
@@ -339,12 +343,19 @@ def serve_shared(bridge, port):
                     ticket = turn[0]
                     engine.busy+=1
                 try:
-                    if chat and requested!='qwen-local' and not is_freefall(requested,messages):
+                    # Only conversational QwenLocal requests carry a scoped ID.
+                    # Schema calls, media tasks and the agent keep their own prompts.
+                    desk=requested=='qwen-local'
+                    if chat and (not desk or self.headers.get('X-Session-Id')) and not is_freefall(requested,messages):
                         session=self.headers.get('X-Session-Id','').strip()
-                        window=Window(library.shared(),local_json,CONTEXT)
+                        reserve=max(0,min(4096,int(body.get('max_tokens',0)))) if desk else 0
+                        if desk:
+                            session='desk:'+session
+                        window=Window(library.shared(),local_json,CONTEXT-reserve)
                         source=body['messages']
                         mode=body.pop('context_mode','auto')
                         info=window.prepare(body,session,preview)
+                        info["bridge_lock_ms"]=lock_ms
                         indexed=False
                         if mode=='auto' and not body.get('tools'):
                             indexed=db.prefill.search.apply(window,source,body,session,info,preview)
@@ -382,11 +393,13 @@ def serve_shared(bridge, port):
     with LocalServer(('127.0.0.1',port),Handler) as server:
         db = library.shared()
         db.background = Background(db)
-        db.prefill = Prefill(db,local_json,read_prefix,available,CONTEXT,temperature=gpu_temperature)
+        db.prefill = Prefill(db,local_json,read_prefix,available,CONTEXT,telemetry=gpu.snapshot)
         db.prefill.search=HistorySearch()
+        gpu.thread.start()
         try:
             server.serve_forever()
         finally:
+            gpu.close()
             db.prefill.close()
             db.background.close()
             engine.stop()

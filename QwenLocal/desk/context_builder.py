@@ -128,14 +128,14 @@ def compress_history(chat_id, messages):
     return summary
 
 
-def build(chat_id,skill,question,files,images,linked,dependencies=None):
-    recent=projects.visible(mem.recent_messages(chat_id,32),chat_id,question,linked)
+def build(chat_id,skill,question,files,images,linked,dependencies=None,shared=False):
+    recent=projects.visible(mem.recent_messages(chat_id,256 if shared else 32),chat_id,question,linked)
     if recent and recent[-1]["role"]=="user" and recent[-1]["content"]==question:
         recent.pop()
     long_chat=len(recent)>12
-    older=recent[:-12] if long_chat else []
-    recent=recent[-12:]
-    compressed=compress_history(chat_id,older)
+    # No second LLM pass. Chat uses the shared server window and CPU excerpts.
+    compressed="" if shared else compress_history(chat_id,recent[:-12])
+    recent=recent if shared else recent[-12:]
     sources=find_sources(question,chat_id,linked,{m["id"] for m in recent})
     if long_chat and len(sources)<3:
         earlier=mem.search("запомни важно договорились решили remember",8,chat_id)
@@ -157,7 +157,11 @@ def build(chat_id,skill,question,files,images,linked,dependencies=None):
     if max_input<minimum_input: raise ValueError("Слишком много изображений для одного запроса.")
     if inference.count_tokens(question)>max_input-350:
         raise ValueError("Запрос превышает окно модели. Длинный текст можно приложить файлом.")
-    history=[{"role":m["role"],"content":m["content"][-4800:]} for m in recent]
+    history=[{"role":m["role"],"content":m["content"] if shared else m["content"][-4800:]} for m in recent]
+    while history and sum(len(m['content']) for m in history)>1100000:
+        history.pop(0)
+        if history and history[0]['role']=='assistant':
+            history.pop(0)
     fileblocks=[f"Файл {n}:\n{text}" for n,text in files]
     def compose():
         refs=[]
@@ -177,10 +181,13 @@ def build(chat_id,skill,question,files,images,linked,dependencies=None):
         return [system_message for system_message in [{"role":"system","content":system},summary_message] if system_message]+history+[{"role":"user","content":latest}]
     while True:
         msgs=compose()
-        text="\n".join(m["content"] for m in msgs)
+        # Fit fixed instructions, attachments and the current question here.
+        # The bridge decides how much history to keep after reserving output.
+        fixed=[msgs[0],msgs[-1]] if shared else msgs
+        text="\n".join(m["content"] for m in fixed)
         # ChatML markers and model-specific turn separators fit the per-turn reserve.
-        if len(text)<50000 and inference.count_tokens(text)+16*len(msgs)+80 < max_input: break
-        if history:
+        if len(text)<50000 and inference.count_tokens(text)+16*len(fixed)+80 < max_input: break
+        if history and not shared:
             history.pop(0)
             if history and history[0]["role"]=="assistant": history.pop(0)
         elif len(sources)>1: sources.pop()

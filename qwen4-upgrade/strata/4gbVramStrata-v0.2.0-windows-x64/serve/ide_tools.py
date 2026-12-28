@@ -9,7 +9,8 @@ import subprocess
 import threading
 import time
 
-PYCHARM = Path(r"C:\Program Files\JetBrains\PyCharm 2025.3.1\bin\pycharm64.exe")
+from serve.paths import path
+PYCHARM = path("pycharm", Path("C:/Program Files/JetBrains/PyCharm 2025.3.1/bin/pycharm64.exe"))
 HOST = "127.0.0.1"
 PORT = 64342
 MCP_URL = f"http://{HOST}:{PORT}/sse"

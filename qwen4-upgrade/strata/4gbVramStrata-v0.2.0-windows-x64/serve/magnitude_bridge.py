@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
 from serve import library as local_library
 from serve import ide_tools, russian, runconfig, tool_api
 from serve.documents import DocumentError, parse_uploaded_document
-MAGNITUDE = Path(r"F:\LocalAI\magnitude\cli\0.3.50\magnitude-launcher.exe")
+from serve.paths import HOME, MAGNITUDE
 BASE = "http://127.0.0.1:10100/inference"
 PORT = 18080
 MODEL = "local:export-iq3_xxs:3798184e90aa"
@@ -203,7 +203,7 @@ def ensure_running():
     global PROCESS
     if ready():
         return None
-    log_path = Path(r"F:\LocalAI\magnitude\service.log")
+    log_path = HOME / "magnitude/service.log"
     with log_path.open("a", encoding="utf-8") as log:
         PROCESS = subprocess.Popen([str(MAGNITUDE), "serve"], cwd=MAGNITUDE.parent,
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
@@ -213,7 +213,7 @@ def ensure_running():
         if ready():
             return PROCESS
         if PROCESS.poll() is not None:
-            raise RuntimeError("Magnitude завершила запуск. Проверьте F:\\LocalAI\\magnitude\\service.log")
+            raise RuntimeError(f"Magnitude завершила запуск. Проверьте {log_path}")
         time.sleep(1)
     raise TimeoutError("Magnitude не запустилась за 10 минут")
 

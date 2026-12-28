@@ -71,7 +71,9 @@ class MagnitudeBridgeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--port", result.stdout)
 
-    def test_local_library_and_access_endpoints(self):
+    @mock.patch.object(magnitude_bridge,"cli_json",return_value={"models":[
+        {"modelId": magnitude_bridge.MODEL, "presentation":{"sourceLabel":"heretic","variantLabel":"IQ3_XXS"}}]})
+    def test_local_library_and_access_endpoints(self, cli):
         server = magnitude_bridge.ThreadingHTTPServer(("127.0.0.1", 0), magnitude_bridge.Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -200,7 +202,8 @@ class MagnitudeBridgeTests(unittest.TestCase):
         self.assertFalse(payload["api_key"])
         self.assertEqual(payload["service"], "magnitude")
 
-    def test_mcp_payload_includes_local_and_ide_servers(self):
+    @mock.patch("serve.freefall_tools.list_tools",return_value=[{"name":"freefall_tasks"}])
+    def test_mcp_payload_includes_local_and_ide_servers(self, freefall):
         with mock.patch.object(magnitude_bridge.tool_api.hub, "template_tools", return_value=[{"name": "run_tests"}, {"name": "ide_call"}]), \
              mock.patch.object(magnitude_bridge.ide_tools, "detect", return_value={"mcp_running": True}), \
              mock.patch.object(magnitude_bridge.ide_tools, "list_tools", return_value=["open_file_in_editor"]), \
@@ -210,7 +213,8 @@ class MagnitudeBridgeTests(unittest.TestCase):
         self.assertIn("Local PC tools", names)
         self.assertIn("PyCharm MCP", names)
         self.assertIn("Freefall MCP", names)
-        self.assertGreaterEqual(payload["tools"], 4)
+        self.assertEqual(payload["tools"], 4)
+        freefall.assert_called_once_with()
 
     def test_health_rejects_a_failed_model(self):
         failed = {"models": [{"id": magnitude_bridge.MODEL, "status": "failed",

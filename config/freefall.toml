@@ -4,7 +4,7 @@ dry_run = true
 confirmations = true
 provider = "ollama:freefall"
 decider = "local"
-data_dir = "F:\\LocalAI\\FreefallData"
+data_dir = "FreefallData"
 stt_language = "ru"
 
 [base_urls]

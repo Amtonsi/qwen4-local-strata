@@ -7,8 +7,7 @@ import subprocess
 import threading
 import time
 
-HOME = Path('F:/LocalAI')
-PYTHON = HOME/'Freefall/brain/python/python.exe'
+from serve.paths import HOME, FREEFALL as PYTHON
 _LOCK = threading.Lock()
 _CLIENT = None
 

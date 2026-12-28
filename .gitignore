@@ -77,3 +77,4 @@ lab/**/*.jpg
 **/artifacts/
 **/bin/
 **/obj/
+/dist/

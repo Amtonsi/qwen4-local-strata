@@ -1,4 +1,4 @@
-﻿$widgetPath = Join-Path $PSScriptRoot 'StrataOrb.exe'
+$widgetPath = Join-Path $PSScriptRoot 'StrataOrb.exe'
 if (Test-Path -LiteralPath $widgetPath -PathType Leaf) {
     & $widgetPath
     return
@@ -12,7 +12,7 @@ $script:Job = $null
 $script:Exiting = $false
 $script:PetState = "idle"
 $script:FrameIndex = 0
-$script:PetSource = [System.Drawing.Image]::FromFile("F:\LocalAI\pets\orb-v1\spritesheet.png")
+$script:PetSource = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "..\pets\orb-v1\spritesheet.png"))
 
 function Open-Strata {
     $shortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "Qwen 4 Strata.lnk"

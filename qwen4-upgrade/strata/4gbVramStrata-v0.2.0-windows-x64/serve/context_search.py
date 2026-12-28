@@ -19,6 +19,11 @@ BROAD = re.compile(r'(?i)вс[еёюх]\s+(?:истори|бесед|чат|пе
                    r'резюмир|сравни|продолж|дословн|перепиши|переведи|разбери|проанализир|'
                    r'содержим\w* файл|исправь|рефактор|отлад|напиши код|summari[sz]|all messages|full context|continue|verbatim|translate|rewrite|compare')
 CHANGE = re.compile(r'(?i)\b(?:теперь|исправ\w*|поменя\w*|отмен\w*|перенос\w*|перенес\w*|окончател\w*|вместо|обнов\w*|замен\w*|новый|уточнен\w*|actually|instead|changed|cancelled)\b')
+CLOCK = re.compile(r'\b(?:[01]?\d|2[0-3]):[0-5]\d\b')
+MOVE = re.compile(r'(?i)^(?:переносим|перенесли|перенесём|перенесем|перенеси)\s+на\s+'
+                  r'(?:(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье|завтра|сегодня)\s+)?'
+                  r'(?:в\s+)?(?:[01]?\d|2[0-3]):[0-5]\d[.!]?$')
+EVENT = re.compile(r'(?i)\b(?:встреч\w*|созвон\w*|совещани\w*|звонок|переговор\w*)\b')
 RULE = re.compile(r'(?i)\b(?:никогда|обязательн\w*|запрещ\w*|нельзя|всегда|не (?:удаляй|меняй|трогай|забывай|используй)|must|never)\b')
 DECISION = re.compile(r'(?i)\b(?:важно|решени\w*|решили|утверд\w*|договорил\w*|цель|выбрали|требован\w*|нужно|запомни\w*|decision|remember)\b')
 SPLIT = re.compile(r'(?<=[.!?])\s+|[\r\n]+')
@@ -109,11 +114,28 @@ class Index:
         if scores:
             first=scores[0][1]
             add(first)
+            # A short unnamed reschedule can follow several neutral turns.
+            # Stop at the next event or clock instead of borrowing its time.
+            anchor,author,text,_,_=self.rows[first]
+            timed_question = point and author=='П' and EVENT.search(text) and CLOCK.search(text)
+            if timed_question:
+                for j in range(first+1,n):
+                    t,who,part,_,_=self.rows[j]
+                    if t-anchor>8:
+                        break
+                    if who!='П':
+                        continue
+                    if MOVE.fullmatch(part):
+                        add(j,220)
+                    elif EVENT.search(part) or CLOCK.search(part):
+                        break
             # Keep competing answers, later corrections and explicit constraints.
             # Latest user corrections can be short, e.g. "Переносим на 15:00".
             # They can omit the original event name entirely.
             for i in range(n-1,-1,-1):
                 turn,who,line,freq,size=self.rows[i]
+                if timed_question and MOVE.fullmatch(line):
+                    continue
                 if who=='П' and (RULE.search(line) or
                     (CHANGE.search(line) and (set(freq)&query or turn>=self.nturns-4 or
                                               turn in (self.rows[first][0],self.rows[first][0]+2)))):
@@ -184,6 +206,14 @@ class HistorySearch:
         if not split:
             return False
         system,history,current=split
+        if not preview:
+            if not current:
+                return False
+            question=current[0]['content']
+            if (len(question)>1200 or BROAD.search(question) or
+                any('\x60\x60\x60' in m['content'] for m in history[-2:]) or
+                any(len(str(m.get('content','')))>1200 for m in system)):
+                return False
         start=time.perf_counter()
         try:
             index,hit=self.get(sid,history)
@@ -193,13 +223,6 @@ class HistorySearch:
         if preview:
             info['prefill']='indexed'
             return True
-        if not current:
-            return False
-        question=current[0]['content']
-        if (len(question)>1200 or BROAD.search(question) or
-            any('\x60\x60\x60' in m['content'] for m in history[-2:]) or
-            any(len(str(m.get('content','')))>1200 for m in system)):
-            return False
         lines=index.select(question)
         if not lines:
             return False

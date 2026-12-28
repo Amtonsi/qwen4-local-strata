@@ -23,7 +23,8 @@ def stream(messages,sid,cache=True):
             if ev.get('timings'):timings=ev['timings']
         elapsed=time.perf_counter()-t
         print('reply',repr(text[:100]),'TTFT',round(first,3),'total',round(elapsed,3),'prompt_ms',timings.get('prompt_ms'),'prefill',timings.get('prompt_n'),'cached',timings.get('cache_n'),flush=True)
-    global first_seen,cache_n
+    global first_seen,cache_n,last_metrics
+    last_metrics=dict(ttft=first,total=elapsed,cache_n=timings.get("cache_n"),prompt_ms=timings.get("prompt_ms"),prompt_n=timings.get("prompt_n"),lock_ms=meta.get("bridge_lock_ms"),prepare_ms=meta.get("prepare_ms"))
     first_seen=t+first
     cache_n=timings.get('cache_n')
     return meta,text

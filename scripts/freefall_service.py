@@ -6,10 +6,13 @@ import subprocess
 import time
 import urllib.request
 
-PYTHON = Path(r"F:\LocalAI\Freefall\brain\python\python.exe")
-CONFIG = Path(r"F:\LocalAI\config\freefall.toml")
-LOG = Path(r"F:\LocalAI\FreefallData\brain.log")
-RUNS = Path(r"F:\LocalAI\FreefallData\runs")
+import sys
+HOME = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(HOME/'qwen4-upgrade/strata/4gbVramStrata-v0.2.0-windows-x64'))
+from serve.paths import FREEFALL as PYTHON
+CONFIG = HOME/"config/freefall.toml"
+LOG = HOME/"FreefallData/brain.log"
+RUNS = HOME/"FreefallData/runs"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -46,7 +49,7 @@ def main():
             str(PYTHON), "-I", "-B", "-m", "freefall.cli", "serve",
             "--config", str(CONFIG), "--host", "127.0.0.1", "--port", "8765",
             "--runs-dir", str(RUNS), "--only-named-hosted",
-        ], cwd=str(PYTHON.parent), stdin=subprocess.DEVNULL,
+        ], cwd=str(HOME), stdin=subprocess.DEVNULL,
             stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         process.wait()
 
