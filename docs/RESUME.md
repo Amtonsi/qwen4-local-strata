@@ -43,11 +43,11 @@
 
 ## Повторение
 
-Сначала загрузите Heretic и дождитесь освобождения сервера. Запускайте проверки по очереди. В обычной беседе выберите глубину рассуждения high и нулевой общий лимит для автоматического продолжения.
+Команды для текущей версии воспроизводят режим 1.5 с отключённой предварительной подготовкой. [Изменения 1.6](STAGED-RESUME.md). Сначала загрузите Heretic и дождитесь освобождения сервера. Запускайте проверки по очереди. В обычной беседе выберите глубину рассуждения high и нулевой общий лимит для автоматического продолжения.
 
 ```powershell
 python -B -X utf8 tools/check-window8192.py --auto --output auto.local.json
-python -B -X utf8 tools/check-window8192.py --room 31 --output full.local.json
+python -B -X utf8 tools/check-window8192.py --room 31 --no-stage --output full.local.json
 python -B -X utf8 tools/check-window8192.py --split 64 --output split.local.json
 python -B -X utf8 tools/check-window8192.py --split 64 --reuse --output reuse.local.json
 python -I -B -X utf8 tools/check-microgpt.py --fetch --output micro.local.json

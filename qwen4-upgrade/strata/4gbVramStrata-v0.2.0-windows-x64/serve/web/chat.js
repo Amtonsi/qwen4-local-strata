@@ -12,7 +12,7 @@ const EFFORTS = ["auto", "none", "minimal", "low", "medium", "high", "xhigh", "m
 /* null temperature/top_p and 0 max_tokens mean "not overridden": the server's model card decides.
    An explicit 0 for temperature or top_p is a real greedy value, not an override-to-default, so it is kept. */
 const DEFAULTS = { effort: "auto", temperature: null, top_p: null, max_tokens: 0, system: "" };
-const EXTRA_DEFAULTS = { webSearch: false, mcpTools: false, lastEffort: "medium", reasoning_budget_tokens: 0, top_k: null, min_p: null, repeat_penalty: null, seed: null, autoCollapseThink: true, jsonMode: "off", jsonSchema: "" };
+const EXTRA_DEFAULTS = { fullWindow: false, webSearch: false, mcpTools: false, lastEffort: "medium", reasoning_budget_tokens: 0, top_k: null, min_p: null, repeat_penalty: null, seed: null, autoCollapseThink: true, jsonMode: "off", jsonSchema: "" };
 const IMAGE = /^image\/(png|jpe?g|webp|gif)$/i;
 const DOC_EXT_LIST = ["pdf", "docx", "pptx", "xlsx", "txt", "md", "markdown", "py", "js", "ts", "tsx", "jsx", "json", "yml", "yaml", "csv", "log", "ini", "toml", "sh", "bash", "c", "h", "cpp", "hpp", "rs", "go", "java", "rb", "php", "sql", "html", "htm", "css", "xml"];
 const DOC_EXT = new RegExp(`\\.(${DOC_EXT_LIST.join("|")})$`, "i");
@@ -170,6 +170,7 @@ function loadExtras() {
   };
   state.extras = {
     ...EXTRA_DEFAULTS,
+    fullWindow: raw.fullWindow === true,
     webSearch: raw.webSearch === true,
     mcpTools: raw.mcpTools === true,
     lastEffort: EFFORTS.includes(raw.lastEffort) && raw.lastEffort !== "none" && raw.lastEffort !== "auto" ? raw.lastEffort : "medium",
@@ -242,6 +243,8 @@ function mountChat() {
  <div class="settings-field"><label for="chat-seed">Seed</label><input id="chat-seed" type="number" step="1" inputmode="numeric" data-extra="seed" placeholder="random"></div>
  <div class="settings-field"><label for="chat-json-mode">Structured output</label><select id="chat-json-mode" data-extra="jsonMode"><option value="off">Off</option><option value="json_object">JSON object</option><option value="json_schema">JSON schema</option></select></div>
  <div class="settings-field chat-wide" data-json-schema-wrap hidden><label for="chat-json-schema">JSON schema</label><textarea id="chat-json-schema" rows="4" data-extra="jsonSchema" placeholder='{"type":"object","properties":{}}'></textarea></div>
+ <label class="chat-check chat-wide"><input type="checkbox" data-extra="fullWindow"> Полное окно 8192 перед сжатием</label>
+ <span class="chat-hint chat-wide">При включённом рассуждении сохраняет полный вход. Подготовка продолжения может задержать начало ответа.</span>
  <label class="chat-check chat-wide"><input type="checkbox" data-extra="autoCollapseThink"> Auto-collapse thinking</label>
  <div class="settings-field chat-wide"><label for="chat-system">System prompt</label><textarea id="chat-system" rows="2" data-cfg="system" placeholder="Optional instructions sent first in every request"></textarea></div>
  <div class="chat-actions chat-wide"><button type="button" class="chat-btn chat-mini" data-cfg-reset>Reset defaults</button><span class="chat-hint" data-cfg-note></span></div></div></details>
@@ -439,7 +442,7 @@ function syncCfg() {
 function extraChanged(e) {
   const el = e.target, key = el && el.dataset && el.dataset.extra;
   if (!key || !state.extras) return;
-  if (key === "autoCollapseThink") state.extras[key] = !!el.checked;
+  if (el.type === "checkbox") state.extras[key] = !!el.checked;
   else if (key === "jsonMode" || key === "jsonSchema") state.extras[key] = el.value;
   else {
     const raw = el.value, n = el.valueAsNumber;
@@ -455,7 +458,7 @@ function syncExtras() {
   if (!pane || !state.extras) return;
   for (const el of pane.querySelectorAll("[data-extra]")) {
     const key = el.dataset.extra, value = state.extras[key];
-    if (key === "autoCollapseThink") el.checked = value !== false;
+    if (el.type === "checkbox") el.checked = value === true;
     else el.value = value == null ? "" : String(value);
   }
   const schema = $("[data-json-schema-wrap]", pane);
@@ -1110,6 +1113,8 @@ function chatRequestBody(messages) {
   const body = { stream: true, stream_options: { include_usage: true }, messages, ...sampling(), ...extraBody() };
   if (state.cfg.effort === "none") body.enable_thinking = false;
   else if (state.cfg.effort !== "auto") body.enable_thinking = true;
+  if (state.extras?.fullWindow && body.enable_thinking && !body.strata_web_search &&
+      !body.strata_mcp && !body.response_format) body.strata_full_window = true;
   return body;
 }
 async function stream(c, asst, turn, signal) {

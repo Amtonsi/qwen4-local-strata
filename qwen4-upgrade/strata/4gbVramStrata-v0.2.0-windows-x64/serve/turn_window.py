@@ -236,3 +236,44 @@ def prepare(body,capacity,count,*,early=True):
                 method=mode,changed=mode!='full',before=before,origin='turn',prepared=False,
                 select_ms=0,background_ms=0,estimated=False,
                 prepare_ms=round((time.monotonic()-started)*1000,2))
+
+
+def stage_resume(body,info,count,post):
+    """Seed only a reversible continuation prefix in llama-server's bounded RAM cache."""
+    room=info['total']-info['used']
+    limit=body.get('max_tokens') or -1
+    if (info['method']!='full' or not 0<room<=128 or type(limit) is not int
+            or 0<limit<=room or body.get('reasoning_budget_tokens')==0):
+        return None
+    source=body['messages']
+    pos=0
+    while pos<len(source)-1 and source[pos]['role'] in ('system','developer'):
+        pos+=1
+    history=source[pos:-1]
+    if not history or any(m['role'] not in ('user','assistant') for m in history):
+        return None
+    packed=pack_history(history)
+    if packed==history:
+        return None
+    prefix=source[:pos]+packed+source[-1:]
+    options=body['chat_template_kwargs']
+    start=time.monotonic()
+    try:
+        size=count(prefix,options)
+        # Avoid a second long prefill or a partial/truncated staging request.
+        if not 0<size<=min(2048,info['total']-room-1024):
+            return None
+        # One sampled token is discarded. It is outside the cached prompt KV.
+        result=post('/v1/chat/completions',dict(model=body['model'],messages=prefix,
+                    chat_template_kwargs=options,reasoning_format='deepseek',temperature=0,
+                    max_tokens=1,stream=False,cache_prompt=False))
+        usage=result['usage']
+        if usage['prompt_tokens']!=size or usage['completion_tokens']!=1:
+            raise ValueError('Unexpected prefix length')
+        info['staged']=dict(status='ready',input=size,discarded=1,
+                            cached=usage.get('prompt_tokens_details',{}).get('cached_tokens',0),
+                            ms=round((time.monotonic()-start)*1000,2))
+        return prefix
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        info['staged']=dict(status='failed',ms=round((time.monotonic()-start)*1000,2))
+        return None

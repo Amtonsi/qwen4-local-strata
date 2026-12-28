@@ -41,9 +41,18 @@ def expert_load_mode(fast, vision=False):
 
 def compute_profile(key, profile, mode):
     # b13468 and this exact 41-block GGUF only. Never guess the layer count.
-    if (key != 'qwen4-heretic' or profile.get('vision') or mode != 'auto' or
+    if (key != 'qwen4-heretic' or profile.get('vision') or mode not in ('auto','mmap') or
             Path(profile['weights']).name != 'Qwen4-35B-A3B-Heretic-IQ3_XXS.gguf'):
         return 'stock'
+    if mode=='mmap':
+        # Keep mapped host weights when commit space rules out auto. Only the
+        # last MoE block and MTP experts move to VRAM, with the usual GPU guard.
+        try:
+            memory=win32api.GlobalMemoryStatusEx()
+            if memory['AvailPhys']<18000*1024**2 or memory['AvailPageFile']<12000*1024**2:
+                return 'stock'
+        except (OSError,KeyError,AttributeError,win32api.error):
+            return 'stock'
     flag = CONFIG.with_name('strata-compute.local.txt')
     try:
         choice = flag.read_text('utf-8-sig').strip().lower() if flag.exists() else 'resident'
@@ -192,9 +201,9 @@ class SharedEngine:
                                 args.extend(['--slot-save-path',template_dir.name])
                         except OSError:
                             pass
-                    # One slot can still reuse a growing KV prefix. Avoid saving
-                    # ~69 MiB to RAM each time an unrelated prompt replaces it.
-                    args[args.index('--cache-ram')+1] = '0'
+                    # Fit compact prefixes in RAM. b13468 skips the full 8192 state
+                    # (~273 MiB), avoiding eviction of the prepared continuation.
+                    args[args.index('--cache-ram')+1] = '160'
                     # Keep both the final main block and MTP experts on the GPU.
                     i = args.index('--cpu-moe')
                     args[i:i+1] = ['--n-cpu-moe', '39']
@@ -424,6 +433,7 @@ def serve_shared(bridge, port):
                         if is_freefall(requested,messages):
                             body['temperature']=0
                         body['model']=key
+                        resume_cache=body.pop('strata_resume_cache',None)
                         full_window=body.pop('strata_full_window',False) is True
                         segment=body.pop('strata_segment_tokens',None)
                         if segment is not None and (type(segment) is not int or not 16<=segment<=CONTEXT):
@@ -518,10 +528,19 @@ def serve_shared(bridge, port):
                         limit=body.get('max_tokens') or -1
                         if (can_roll and not body.get("grammar") and not info.get("compact") and
                                 (thinking or segment or limit==-1 or limit>CONTEXT-info['used']-rolling.MARGIN)):
+                            staged=None
+                            # Explicit cache_prompt=False remains a full opt-out unless
+                            # the caller separately opts into reuse within this turn.
+                            if (thinking and not segment and engine.answering==1 and
+                                    (resume_cache is True or
+                                     (resume_cache is None and body['cache_prompt'] is True))):
+                                from serve.turn_window import stage_resume
+                                staged=stage_resume(body,info,count,backend_post)
                             return rolling.send(self,body,CONTEXT,count,
                                                 lambda part: rolling.request_events(HTTP,BASE,part),segment,
                                                 source=source if thinking else None,
-                                                packed=body['messages'] if thinking and info['method']=='packed' else None)
+                                                packed=body['messages'] if thinking and info['method']=='packed' else staged,
+                                                staged=staged is not None)
                     if preview:
                         return self.json(400,{'error':{'message':'Для этого клиента контекстом управляет приложение.'}})
                     return self.proxy(path,json.dumps(body,ensure_ascii=False).encode(),streaming=bool(body.get('stream')))

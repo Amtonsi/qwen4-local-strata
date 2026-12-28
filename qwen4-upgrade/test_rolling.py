@@ -239,3 +239,73 @@ class RollingTests(unittest.TestCase):
         self.assertEqual(checks,[ms])
         self.assertEqual(ms[:-1],packed)
         self.assertEqual(len(packed),2)
+
+    def test_full_slot_prepares_lossless_prefix_with_no_draft(self):
+        from serve.turn_window import stage_resume
+        calls=[]
+        def post(path,payload):
+            calls.append((path,payload))
+            return dict(usage=dict(prompt_tokens=650,completion_tokens=1,
+                                    prompt_tokens_details={'cached_tokens':0}))
+        body=dict(model='test',chat_template_kwargs={'enable_thinking':True},max_tokens=256,
+                  messages=[dict(role='system',content='Правило'),
+                            dict(role='user',content='\n'.join(f'Проверка записи {i}. Есть отметка.' for i in range(100))),
+                            dict(role='assistant',content='Да'),dict(role='user',content='Задача')])
+        info=dict(used=8161,total=8192,method='full')
+        packed=stage_resume(body,info,lambda ms,opts:650,post)
+        self.assertIs(packed[0],body['messages'][0])
+        self.assertIs(packed[-1],body['messages'][-1])
+        self.assertEqual(info['staged']['input'],650)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(calls[0][1]['max_tokens'],1)
+        self.assertFalse(calls[0][1]['cache_prompt'])
+        self.assertEqual(calls[0][1]['messages'],packed)
+        for small in (dict(info,used=200),dict(info,method='packed')):
+            self.assertIsNone(stage_resume(body,small,lambda *a:650,post))
+        self.assertIsNone(stage_resume(dict(body,max_tokens=30),info,lambda *a:650,post))
+        self.assertIsNone(stage_resume(body,info,lambda *a:8190,post))
+        self.assertEqual(len(calls),1)
+        def unavailable(*args):
+            raise OSError('unavailable')
+        self.assertIsNone(stage_resume(body,info,lambda *a:650,unavailable))
+        self.assertEqual(info['staged']['status'],'failed')
+
+    def test_resume_cache_only_after_first_pass(self):
+        parts=[('фрагмент','','length',32),('далее','ок','stop',8)]
+        self.run_parts(parts,cache_prompt=False,chat_template_kwargs={'enable_thinking':True})
+        self.assertFalse(any(p['cache_prompt'] for p in self.sent))
+
+    def test_staged_turn_reuses_prefix_only_on_continuation(self):
+        from serve.rolling import roll
+        source=[dict(role='user',content='журнал'),dict(role='assistant',content='да'),
+                dict(role='user',content='результат')]
+        prefix=[dict(role='user',content='ряд'),source[-1]]
+        def count(ms,kwargs):
+            return 8161 if ms==source else 875
+        calls=[]
+        def backend(body):
+            calls.append(body)
+            first=len(calls)==1
+            yield dict(id='id',choices=[dict(delta={'reasoning_content':'часть'} if first
+                       else {'reasoning_content':'далее','content':'ответ'},
+                       finish_reason='length' if first else 'stop')],
+                       usage=dict(prompt_tokens=8161 if first else 875,
+                                  completion_tokens=31 if first else 4,
+                                  prompt_tokens_details=dict(cached_tokens=0 if first else 844)))
+        request=dict(model='test',messages=source,max_tokens=128,cache_prompt=False,
+                     stream_options=dict(include_usage=True),chat_template_kwargs={'enable_thinking':True})
+        result=list(roll(request,8192,count,backend,packed=prefix,staged=True))
+        self.assertEqual([b['cache_prompt'] for b in calls],[False,True])
+        self.assertEqual([b['max_tokens'] for b in calls],[31,97])
+        self.assertEqual(calls[1]['messages'][:-1],prefix)
+        self.assertEqual(calls[1]['messages'][-1]['reasoning_content'],'часть')
+        self.assertEqual(result[-1]['usage']['completion_tokens'],35)
+        self.assertEqual(result[-2]['timings']['strata_resume'][0]['cached'],844)
+        self.assertEqual(next(e['strata_context']['occupied'] for e in result
+                              if 'strata_context' in e),8192)
+
+    def test_ui_full_window_is_optional(self):
+        js=(Path(__file__).parent/'strata/4gbVramStrata-v0.2.0-windows-x64/serve/web/chat.js').read_text('utf8')
+        self.assertIn('fullWindow: false',js)
+        self.assertIn('data-extra="fullWindow"',js)
+        self.assertIn('body.strata_full_window = true',js)

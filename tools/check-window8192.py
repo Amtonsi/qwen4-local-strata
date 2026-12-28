@@ -92,7 +92,7 @@ def verify_answer(text):
     return terms==['СИРЕНЬ','ЯНТАРЬ','ВЕРБА','17','23','31','360']
 
 
-def run(rows,auto=False,split=0,reuse=False):
+def run(rows,auto=False,split=0,reuse=False,stage=True,client=False):
     with HTTP.open(BRIDGE+'/health',timeout=5) as r:
         h=json.load(r)
     props=rpc('/props')
@@ -102,6 +102,10 @@ def run(rows,auto=False,split=0,reuse=False):
     body=dict(messages=rows,model=h['model_id'],reasoning_effort='high',enable_thinking=True,
               stream=True,temperature=0,seed=317,cache_prompt=False,stream_options={'include_usage':True},
               max_tokens=1024,strata_full_window=not auto)
+    if client:
+        body.pop('cache_prompt')
+    elif not auto and not split:
+        body['strata_resume_cache']=stage
     if split:
         body.update(strata_segment_tokens=split,cache_prompt=reuse)
     n=count(rows)
@@ -158,7 +162,7 @@ def run(rows,auto=False,split=0,reuse=False):
                 answer+=delta.get('content') or ''
                 if choice.get('finish_reason'):
                     stops.append(choice['finish_reason'])
-    return dict(model=h['model_id'],capacity=SIZE,round_trip=restored,measured_input=n,prepared_input=info['used'],
+    return dict(staged=info.get('staged'),client=client,compute=h['compute'],model=h['model_id'],capacity=SIZE,round_trip=restored,measured_input=n,prepared_input=info['used'],
                 auto=auto,split=split,reuse=reuse,replay=replay,packed_input=expected,method=info['method'],first_ms=first,resume_ms=gaps,reasoning_chars=reasons,switches=switches,usage=usage,done=done,ids=len(ids),
                 finish=stops,correct=verify_answer(answer),seconds=round(time.monotonic()-start,3))
 
@@ -182,11 +186,18 @@ def passed(row):
         return False
     change=row['switches'][0]
     usage=row['usage'][0]
+    staged=row.get('staged')
+    if staged:
+        if (staged.get('status')!='ready' or staged['cached']!=0
+                or staged['input']!=row['packed_input'] or len(row['replay'])!=1
+                or row['replay'][0]['cached']!=staged['input']
+                or row['replay'][0]['input']!=change['used']):
+            return False
     return (row['measured_input']==row['prepared_input']
             and change['generated']==SIZE-row['measured_input']
             and usage['prompt_tokens']==row['measured_input']+change['used']
             and usage['completion_tokens']>change['generated']
-            and usage['prompt_tokens_details']['cached_tokens']==0
+            and usage['prompt_tokens_details']['cached_tokens']==(staged['input'] if staged else 0)
             and change['thinking'] and change['occupied']==SIZE
             and row['round_trip'] and change['history_mode']=='packed'
             and change['draft_exact'] and change['used']<SIZE
@@ -204,13 +215,19 @@ if __name__=='__main__':
     parser.add_argument('--auto',action='store_true',help='Use normal early packing instead of forcing full first input')
     parser.add_argument('--split',type=int,default=0,help='Force short parts to test a growing prefix')
     parser.add_argument('--reuse',action='store_true',help='Allow native prompt cache for --split')
+    parser.add_argument('--no-stage',action='store_true',help='Disable advance preparation for a cold control run')
+    parser.add_argument('--client',action='store_true',help='Use the chat UI cache defaults with full input')
     args=parser.parse_args()
+    if args.client and (args.auto or args.split or args.no_stage):
+        parser.error('--client is a full-window test')
     if args.reuse and not args.split:
         parser.error('--reuse requires --split')
-    result=run(fixture(args.room),args.auto or bool(args.split),args.split,args.reuse)
+    result=run(fixture(args.room),args.auto or bool(args.split),args.split,args.reuse,not args.no_stage,args.client)
     args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
     print(result)
-    if args.max_gap_ms and (not result['resume_ms'] or max(result['resume_ms'])>args.max_gap_ms):
+    if not (args.auto or args.split or args.no_stage) and not result['staged']:
+        raise SystemExit('Missing staged prefix')
+    if args.max_gap_ms is not None and (not result['resume_ms'] or any(gap is None or gap>=args.max_gap_ms for gap in result['resume_ms'])):
         raise SystemExit('Resume too slow')
     if not passed(result):
         raise SystemExit('Physical context test failed')

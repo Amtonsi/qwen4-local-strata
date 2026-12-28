@@ -53,7 +53,7 @@ def request_events(http, base, body):
     raise RuntimeError('Поток модели прерван до завершения.')
 
 
-def roll(body, capacity, count, backend, segment=None,source=None,packed=None):
+def roll(body, capacity, count, backend, segment=None,source=None,packed=None,staged=False):
     original=body['messages']
     source=source or original
     limit=body.get('max_tokens') or TOTAL_LIMIT
@@ -96,7 +96,8 @@ def roll(body, capacity, count, backend, segment=None,source=None,packed=None):
         if turns:
             # Only llama-server knows the token boundary and recurrent state.
             # Reuse an unchanged token prefix when requested, never transplant KV.
-            payload['cache_prompt']=body.get('cache_prompt') is True
+            payload['cache_prompt']=(body.get('cache_prompt') is True or
+                                     (staged and turns==1 and mode=='packed' and exact))
         if not thinking:
             if not options:
                 payload.pop('chat_template_kwargs',None)
@@ -162,8 +163,8 @@ def roll(body, capacity, count, backend, segment=None,source=None,packed=None):
                    total_tokens=used_out+used_in,prompt_tokens_details=dict(cached_tokens=cache)))
 
 
-def send(handler,body,capacity,count,backend,segment=None,source=None,packed=None):
-    frames=roll(body,capacity,count,backend,segment=segment,source=source,packed=packed)
+def send(handler,body,capacity,count,backend,segment=None,source=None,packed=None,staged=False):
+    frames=roll(body,capacity,count,backend,segment=segment,source=source,packed=packed,staged=staged)
     first=next(frames)
     handler.send_response(200)
     handler.send_header('Content-Type','text/event-stream')

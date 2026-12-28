@@ -35,9 +35,14 @@ class TokenSpeedTests(TestCase):
              mock.patch('serve.gpu_monitor.sample') as sample:
             sample.return_value=dict(total_mib=4096,used_mib=200)
             self.assertEqual(rt.compute_profile(key,profile,'auto'),'resident')
-            for mode,desc in [('mmap',profile), ('auto',dict(profile,vision='image')),
+            for mode,desc in [('none',profile), ('auto',dict(profile,vision='image')),
                               ('auto',dict(profile,weights='other.gguf'))]:
                 self.assertEqual(rt.compute_profile(key,desc,mode),'stock')
+            with mock.patch.object(rt.win32api,'GlobalMemoryStatusEx') as memory:
+                for physical,commit,selected in [(19000,14000,'resident'),(17000,15000,'stock'),
+                                                 (18000,10000,'stock')]:
+                    memory.return_value=dict(AvailPhys=physical*1024**2,AvailPageFile=commit*1024**2)
+                    self.assertEqual(rt.compute_profile(key,profile,'mmap'),selected)
             for data in (None,dict(total_mib=4096,used_mib=850)):
                 sample.return_value=data
                 self.assertEqual(rt.compute_profile(key,profile,'auto'),'stock')
@@ -58,7 +63,7 @@ class TokenSpeedTests(TestCase):
             self.assertEqual(first[first.index('--n-cpu-moe')+1],'39')
             self.assertNotIn('--cpu-moe',first)
             self.assertNotIn('--override-kv',first)
-            self.assertEqual(first[first.index('--cache-ram')+1],'0')
+            self.assertEqual(first[first.index('--cache-ram')+1],'160')
             self.assertEqual(retry[retry.index('--cache-ram')+1],'256')
             self.assertIn('--cpu-moe',retry)
             self.assertIn('draft-mtp',retry)
