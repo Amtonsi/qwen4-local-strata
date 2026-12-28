@@ -6,11 +6,11 @@
 
 [Источники и лицензии](docs/SOURCES.md) · [Модели и SHA-256](docs/MODELS.md) · [Все замеры](docs/PERFORMANCE.md) · [Установка и тесты](docs/SETUP.md)
 
-[Скачать выпуск для Windows x64](https://github.com/Amtonsi/qwen4-local-strata/releases/latest) · [Изменения 1.0](docs/RELEASE-1.0.md) · [Проверки Windows](https://github.com/Amtonsi/qwen4-local-strata/actions/workflows/windows.yml)
+[Скачать выпуск для Windows x64](https://github.com/Amtonsi/qwen4-local-strata/releases/latest) · [Ускорение в 1.1](docs/TTFT.md) · [Изменения 1.0](docs/RELEASE-1.0.md) · [Проверки Windows](https://github.com/Amtonsi/qwen4-local-strata/actions/workflows/windows.yml)
 
 ## Что получилось
 
-В [серии из 15 запросов](measurements/heretic-15.json) с пустым кэшем входа Heretic начала отвечать быстрее секунды в восьми случаях. Медиана для арифметики составила 0,941 с, для поиска ячейки в разговоре — 1,113 с. Время загрузки весов учитываю отдельно. [Методика и ограничения](docs/RELEASE-1.0.md).
+В [серии из 15 запросов по длинным диалогам](docs/TTFT.md) Heretic ответила верно 15 раз. Медиана времени до первого текста при пустом кэше запроса составила **1,006 с** вместо 1,270 с. Сокращение на 20,8 %. Быстрее секунды пришло 7 из 15 ответов. Первый запрос [с загрузкой весов](measurements/long-startup.json) занял 9,596 с до первого текста.
 
 ![Виджет Strata для Windows с показателями GPU](docs/widget.png)
 

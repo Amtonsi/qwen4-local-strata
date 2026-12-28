@@ -38,6 +38,25 @@ def expert_load_mode(fast, vision=False):
     return 'mmap'
 
 
+def compute_profile(key, profile, mode):
+    # b13468 and this exact 41-block GGUF only. Never guess the layer count.
+    if (key != 'qwen4-heretic' or profile.get('vision') or mode != 'auto' or
+            Path(profile['weights']).name != 'Qwen4-35B-A3B-Heretic-IQ3_XXS.gguf'):
+        return 'stock'
+    flag = CONFIG.with_name('strata-compute.local.txt')
+    try:
+        choice = flag.read_text('utf-8-sig').strip().lower() if flag.exists() else 'resident'
+    except (OSError, UnicodeError):
+        return 'stock'
+    if choice != 'resident':
+        return 'stock'
+    from serve.gpu_monitor import sample
+    gpu = sample()
+    if not gpu or gpu['total_mib'] - gpu['used_mib'] < 3650:
+        return 'stock'
+    return choice
+
+
 class SharedEngine:
     def __init__(self):
         self.profiles = json.loads(CONFIG.read_text(encoding='utf-8-sig'))
@@ -50,6 +69,7 @@ class SharedEngine:
         self.error = ''
         self.busy = 0
         self.mtp = False
+        self.compute = 'stock'
         self.job = win32job.CreateJobObject(None, f"StrataLocal-{os.getpid()}")
         cls = win32job.JobObjectExtendedLimitInformation
         info = win32job.QueryInformationJobObject(self.job, cls)
@@ -65,7 +85,7 @@ class SharedEngine:
     def health(self):
         state = self.status()
         profile = self.profiles[self.selected]
-        return dict(model=profile['label'], model_id=self.selected, max_context=CONTEXT,
+        return dict(model=profile['label'], model_id=self.selected, compute=self.compute, max_context=CONTEXT,
                     images=bool(profile.get('vision')), loaded=state == 'loaded', mtp=self.mtp and state=='loaded',
                     status='ok' if state == 'loaded' else state, error=self.error,
                     image_generation=False, api_monitor=False, api_key=False,
@@ -88,10 +108,11 @@ class SharedEngine:
             self.process.wait(timeout=20)
         self.state = 'unloaded'
         self.mtp = False
+        self.compute = 'stock'
         self.process = None
         self.error = ''
 
-    def load(self, key, cpu_vision=False, fast=True, mtp=True):
+    def load(self, key, cpu_vision=False, fast=True, mtp=True, optimize=True):
         if key not in self.profiles:
             raise ValueError('Модель отсутствует в списке Strata.')
         if self.selected == key and self.status() == 'loaded':
@@ -105,6 +126,7 @@ class SharedEngine:
         self.stop()
         self.selected = key
         self.state = 'loading'
+        plan = 'stock'
         try:
             with socket.socket() as guard:
                 guard.bind(('127.0.0.1', PORT))
@@ -121,6 +143,15 @@ class SharedEngine:
                 args.remove('--no-warmup')
                 for option, value in [('-t','6'),('-tb','10'),('--batch-size','512'),('--ubatch-size','512')]:
                     args[args.index(option)+1] = value
+                if optimize and mtp:
+                    plan = compute_profile(key, profile, args[args.index('--load-mode')+1])
+                if plan != 'stock':
+                    # One slot can still reuse a growing KV prefix. Avoid saving
+                    # ~69 MiB to RAM each time an unrelated prompt replaces it.
+                    args[args.index('--cache-ram')+1] = '0'
+                    # Keep both the final main block and MTP experts on the GPU.
+                    i = args.index('--cpu-moe')
+                    args[i:i+1] = ['--n-cpu-moe', '39']
                 args.extend(['--moe-cache-mib','256','--moe-cache-cpu-share','0.85'])
                 # Built-in Qwen4 MTP head. Only the draft KV is quantized.
                 if mtp:
@@ -148,6 +179,7 @@ class SharedEngine:
                             tmp=CHOICE.with_suffix('.tmp')
                             tmp.write_text(key,encoding='utf8')
                             os.replace(tmp,CHOICE)
+                            self.compute=plan
                             self.mtp=fast and mtp
                             self.state='loaded'
                             return
@@ -157,6 +189,10 @@ class SharedEngine:
             raise TimeoutError('Загрузка модели превысила 240 с.')
         except Exception as error:
             self.stop()
+            if plan != 'stock' and isinstance(error, (RuntimeError, TimeoutError)):
+                if LOG.exists():
+                    LOG.with_suffix('.resident-failure.log').write_bytes(LOG.read_bytes())
+                return self.load(key, cpu_vision=cpu_vision, optimize=False)
             if fast and mtp and isinstance(error, (RuntimeError, TimeoutError)):
                 if LOG.exists():
                     LOG.with_suffix('.mtp-failure.log').write_bytes(LOG.read_bytes())
@@ -354,11 +390,12 @@ def serve_shared(bridge, port):
                         window=Window(library.shared(),local_json,CONTEXT-reserve)
                         source=body['messages']
                         mode=body.pop('context_mode','auto')
-                        info=window.prepare(body,session,preview)
+                        search=db.prefill.search if mode=='auto' and not body.get('tools') else None
+                        info=window.prepare(body,session,preview,early_search=search)
                         info["bridge_lock_ms"]=lock_ms
-                        indexed=False
-                        if mode=='auto' and not body.get('tools'):
-                            indexed=db.prefill.search.apply(window,source,body,session,info,preview)
+                        indexed=info['origin']=='retrieval'
+                        if search and not indexed:
+                            indexed=search.apply(window,source,body,session,info,preview)
                         if preview:
                             with engine.lock:
                                 if indexed and ticket==turn[0]:

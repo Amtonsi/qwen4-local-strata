@@ -1,0 +1,20 @@
+{
+  "model": "qwen4-heretic",
+  "compute": "resident",
+  "includes_model_load": true,
+  "request": {
+    "case": "mayak",
+    "ttft_s": 9.5961,
+    "total_s": 9.9476,
+    "tokens": 82,
+    "cached": 0,
+    "prompt_ms": 876.47,
+    "source_tokens": 11356,
+    "origin": "retrieval",
+    "index_hit": false,
+    "answer": "714",
+    "correct": true,
+    "compact": true,
+    "after_c": 87
+  }
+}

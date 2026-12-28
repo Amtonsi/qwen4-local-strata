@@ -8,7 +8,8 @@ sys.path.insert(0, str(ROOT))
 from serve import shared_runtime as rt, russian
 
 class TokenSpeedTests(TestCase):
-    def test_missing_mtp_does_not_disable_fast_profile(self):
+    @mock.patch.object(rt,'compute_profile',return_value='stock')
+    def test_missing_mtp_does_not_disable_fast_profile(self,plan):
         engine=rt.SharedEngine()
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(Path,'is_file',return_value=True), mock.patch.object(rt,'PORT',0), \
              mock.patch.object(rt,'LOG',Path(folder)/'run.log'), \
@@ -25,6 +26,43 @@ class TokenSpeedTests(TestCase):
                 self.assertEqual(args[args.index('-c')+1],'8192')
                 self.assertIn('--offline',args)
             self.assertFalse(engine.health()['mtp'])
+
+    def test_resident_requires_known_model_and_headroom(self):
+        engine=rt.SharedEngine()
+        key='qwen4-heretic'
+        profile=engine.profiles[key]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(rt,'CONFIG',Path(folder)/'models.json'), \
+             mock.patch('serve.gpu_monitor.sample') as sample:
+            sample.return_value=dict(total_mib=4096,used_mib=200)
+            self.assertEqual(rt.compute_profile(key,profile,'auto'),'resident')
+            for mode,desc in [('mmap',profile), ('auto',dict(profile,vision='image')),
+                              ('auto',dict(profile,weights='other.gguf'))]:
+                self.assertEqual(rt.compute_profile(key,desc,mode),'stock')
+            for data in (None,dict(total_mib=4096,used_mib=850)):
+                sample.return_value=data
+                self.assertEqual(rt.compute_profile(key,profile,'auto'),'stock')
+            sample.return_value=dict(total_mib=4096,used_mib=200)
+            for value,expected in [('stock','stock'),('invalid','stock'),('k6','stock'),('resident','resident')]:
+                (Path(folder)/'strata-compute.local.txt').write_text(value,encoding='utf8')
+                self.assertEqual(rt.compute_profile(key,profile,'auto'),expected)
+
+    def test_resident_oom_retries_stock_with_mtp(self):
+        engine=rt.SharedEngine()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Path,'is_file',return_value=True), \
+             mock.patch.object(rt,'PORT',0), mock.patch.object(rt,'LOG',Path(folder)/'run.log'), \
+             mock.patch.object(rt,'compute_profile',return_value='resident'), \
+             mock.patch.object(rt.subprocess,'Popen',side_effect=RuntimeError('oom')) as start:
+            with self.assertRaisesRegex(RuntimeError,'oom'):
+                engine.load('qwen4-heretic')
+            first,retry,*_= [call.args[0] for call in start.call_args_list]
+            self.assertEqual(first[first.index('--n-cpu-moe')+1],'39')
+            self.assertNotIn('--cpu-moe',first)
+            self.assertNotIn('--override-kv',first)
+            self.assertEqual(first[first.index('--cache-ram')+1],'0')
+            self.assertEqual(retry[retry.index('--cache-ram')+1],'256')
+            self.assertIn('--cpu-moe',retry)
+            self.assertIn('draft-mtp',retry)
+            self.assertEqual(engine.health()['compute'],'stock')
 
     def test_compact_prompt_preserves_existing_instructions(self):
         original=[{'role':'system','content':'Учитывай единицы измерения.'},

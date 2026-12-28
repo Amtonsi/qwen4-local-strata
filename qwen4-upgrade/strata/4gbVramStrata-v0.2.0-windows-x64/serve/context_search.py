@@ -197,6 +197,53 @@ class Index:
         return [self.rows[i][1]+': '+self.rows[i][2] for i in sorted(picked)]
 
 
+SHORT_FORMAT = re.compile(r'(?i)\b(?:только|одним словом|одной цифрой|кратко)\b')
+
+
+NAMED_SUBJECT = re.compile(
+    r'\b(?i:проект[ауе]?|заказ[ауе]?|встреч[ауеи] по)\s+[«"]?([А-ЯЁ][а-яё]{3,})\b')
+
+
+def focused_quotes(question, lines):
+    """Omit a competing named record only when the requested one is present."""
+    names = NAMED_SUBJECT.findall(question)
+    if len(names)!=1 or any(not line.startswith('П: ') for line in lines):
+        return lines
+    target = set(terms(names[0]))
+    if not target or not any(target.intersection(terms(line)) and
+                             any(c.isdigit() for c in line) for line in lines):
+        return lines
+    selected = []
+    for line in lines:
+        other = NAMED_SUBJECT.findall(line)
+        if (len(other)==1 and target.isdisjoint(terms(line)) and
+                not (RULE.search(line) or CHANGE.search(line) or DECISION.search(line)) and
+                not re.search(r'(?i)\b(?:не|или|если|кроме|также|и|как|тот же)\b|[,;?]',line) and
+                ((CLOCK.search(line) and EVENT.search(line) and EVENT.search(question)) or
+                 ('ячейк' in line.lower() and 'ячейк' in question.lower() and
+                  any(c.isdigit() for c in line)))):
+            continue
+        selected.append(line)
+    return selected
+
+
+def compact_question(system, current, lines):
+    """Only pack ordinary Russian lookups with a requested short output."""
+    from serve.russian import DEFAULT_CHAT
+    if system != [dict(role='system', content=DEFAULT_CHAT)] or len(current)!=1:
+        return None
+    question = current[0]['content']
+    if (set(current[0]) != {'role','content'} or len(question)>260 or
+            not POINT.search(question) or not SHORT_FORMAT.search(question) or
+            any(not line.startswith('П: ') or RULE.search(line) for line in lines) or
+            any('<|' in text or '\x60' in text for text in [question,*lines])):
+        return None
+    # Same speaker, original order. Preserve numbers, corrections and question verbatim.
+    quotes = '\n'.join(line[3:] for line in lines)
+    return [dict(role='system',content='Цитаты. Новое важнее. Не гадай. Без Markdown.'),
+            dict(role='user',content=quotes+'\n\n'+question)]
+
+
 class HistorySearch:
     """Only one active conversation is indexed in memory. The digest detects edits."""
     def __init__(self):
@@ -250,11 +297,15 @@ class HistorySearch:
         lines=index.select(question)
         if not lines:
             return False
-        prompt=system+[dict(role='user',content=LABEL+'\n'.join(lines))]+current
+        focused=focused_quotes(question,lines) if SHORT_FORMAT.search(question) else lines
+        compact=compact_question(system,current,focused)
+        if compact:
+            lines=focused
+        prompt=compact or system+[dict(role='user',content=LABEL+'\n'.join(lines))]+current
         used=window.tokens(prompt)
         if used>=info['used']*.80 or used>=window.capacity-48:
             return False
-        info.update(normal_tokens=info['used'],used=used,origin='retrieval',kept=0,excerpts=len(lines),
+        info.update(compact=bool(compact),normal_tokens=info['used'],used=used,origin='retrieval',kept=0,excerpts=len(lines),
                     retrieval_ms=round((time.perf_counter()-start)*1000,2))
         body['messages']=prompt
         return True

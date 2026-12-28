@@ -11,6 +11,11 @@ sys.path.insert(0, str(SKILL_ROOT))
 import skill_catalog
 from serve import kimi_skills
 
+DEFAULT_CHAT = (
+    "Отвечай на русском, если не просят иначе. Не смешивай чаты. Новое важнее. "
+    "Не выдумывай, отметь сомнения. Соблюдай формат, точный ответ без Markdown."
+)
+
 RUSSIAN_BASE = (
     "Отвечай на русском, если не просят иначе. Приоритет у последних реплик этого чата. "
     "Не заменяй ответ цитатами других чатов. Не выдумывай факты, действия и результаты. Отмечай сомнения."
@@ -70,10 +75,7 @@ def apply_russian(messages, library=None):
         title = selected["title"]
         if recall_identifier(question) or (selected["default"] and not PROJECT_REQUEST.search(question)):
             title = ""
-            instructions = (
-                "Отвечай на русском, если не просят иначе. Не смешивай чаты. Новое важнее. "
-                "Не выдумывай, отметь сомнения. Соблюдай формат, точный ответ без Markdown."
-            )
+            instructions = DEFAULT_CHAT
         else:
             instructions = skill_catalog.instructions("auto", question, {"auto": RUSSIAN_BASE}, SKILL_ROOT)
     if title:

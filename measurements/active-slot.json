@@ -1,0 +1,36 @@
+{
+  "model": "qwen4-heretic",
+  "compute": "resident",
+  "requests": [
+    {
+      "case": "box",
+      "ttft_s": 0.9095,
+      "total_s": 1.0814,
+      "tokens": 98,
+      "cached": 0,
+      "prompt_ms": 868.595,
+      "source_tokens": 98,
+      "origin": "none",
+      "index_hit": null,
+      "answer": "Б-93",
+      "correct": true,
+      "compact": false,
+      "after_c": 86
+    },
+    {
+      "case": "box",
+      "ttft_s": 0.6762,
+      "total_s": 0.9279,
+      "tokens": 25,
+      "cached": 102,
+      "prompt_ms": 651.454,
+      "source_tokens": 127,
+      "origin": "none",
+      "index_hit": null,
+      "answer": "Б-93",
+      "correct": true,
+      "compact": false,
+      "after_c": 73
+    }
+  ]
+}

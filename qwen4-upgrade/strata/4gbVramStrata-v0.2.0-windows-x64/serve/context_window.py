@@ -84,7 +84,7 @@ class Window:
                        'SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM chats WHERE id=?)',
                        (session, cut, fingerprint(history[:cut]), note, method, session))
 
-    def prepare(self, body, session='', preview=False, *, dry_run=False):
+    def prepare(self, body, session='', preview=False, *, dry_run=False, early_search=None):
         from serve.context_background import extract
         started = time.perf_counter()
         background = getattr(self.db, 'background', None)
@@ -109,6 +109,17 @@ class Window:
         if covered:
             origin = 'stored'
         prepared = False
+        # A point lookup already fits if its excerpts fit. Do not build and
+        # write a second, unused summary or tokenize the tail in that case.
+        if (early_search and safe and not preview and not dry_run and not covered
+                and used>=self.threshold and end<len(history) and
+                all(isinstance(m.get('content'),str) for m in full)):
+            info = dict(used=used, total=self.capacity, threshold=self.threshold,
+                        covered=0, kept=end, method='', changed=False, before=before,
+                        origin='none', prepared=False, select_ms=0, background_ms=0, estimated=False)
+            if early_search.apply(self, full, body, session, info, False):
+                info['prepare_ms'] = round((time.perf_counter()-started)*1000,2)
+                return info
         if preview and session and safe and background and end>covered and used>=self.capacity*.55:
             first = next(i for i in range(max(covered+1,end-12),end+1)
                          if i==end or history[i]['role']=='user')

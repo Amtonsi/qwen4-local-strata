@@ -1,0 +1,129 @@
+{
+  "k4": [
+    {
+      "case": "json",
+      "correct": false,
+      "output": {
+        "open": [
+          28,
+          31,
+          54
+        ]
+      }
+    },
+    {
+      "case": "math",
+      "correct": false,
+      "output": "70 - 8 - 8 + 11 = 65. Ответ: 65."
+    },
+    {
+      "case": "py",
+      "correct": false,
+      "output": "Вывод: `print(sum(x*x for x in set(a) if x%2==0))` → set(a) = {2,3,4,6}. Чётные: 2,4,6."
+    },
+    {
+      "case": "ru",
+      "correct": false,
+      "output": "После обновления обеми службы были остановлены.\n\nWait — \"обеми\" is not right. Let me fix. \"обеми\" → \"обеми\" no. The correct form: \"обеми\" no. Let"
+    },
+    {
+      "case": "sort",
+      "correct": false,
+      "output": "Учитываю, что строки \"aa\", \"b\", \"cc\", \"a\", \"bb\", \"b\" — это строки, а не символы. \"b\" дублируется, значит \"bb\""
+    },
+    {
+      "case": "state",
+      "correct": false,
+      "output": "**КЛЁН-48 СОСНА-17**\n\n(символьная строка: `КЛЁН-48 СОСНА-17`)\n\nЕсли нужен развёрдый формат —"
+    },
+    {
+      "case": "logic",
+      "correct": false,
+      "output": "АВБ\n\n(Поскольку по условию: В после А, а Б после В. Единственная нисходящая последовательность, удовлетворяющая обоим условиям, — именно А→В→Б. Ф"
+    }
+  ],
+  "k6": [
+    {
+      "case": "json",
+      "correct": true,
+      "output": {
+        "open": [
+          28,
+          31
+        ]
+      }
+    },
+    {
+      "case": "math",
+      "correct": false,
+      "output": "70 − 8×3 + 8 + 11 = 70 − 24 + 8 + 11 = 65"
+    },
+    {
+      "case": "py",
+      "correct": false,
+      "output": "29"
+    },
+    {
+      "case": "ru",
+      "correct": true,
+      "output": "После обновления обе службы были остановлены."
+    },
+    {
+      "case": "sort",
+      "correct": false,
+      "output": "aa,b,cc,a,bb"
+    },
+    {
+      "case": "state",
+      "correct": true,
+      "output": "СОСНА-17 КЛЁН-48"
+    },
+    {
+      "case": "logic",
+      "correct": true,
+      "output": "АВБ"
+    }
+  ],
+  "resident": [
+    {
+      "case": "json",
+      "correct": false,
+      "output": {
+        "open": [
+          31,
+          28
+        ]
+      }
+    },
+    {
+      "case": "math",
+      "correct": false,
+      "output": "70 − 24 + 8 − 11 = 43"
+    },
+    {
+      "case": "py",
+      "correct": false,
+      "output": "49"
+    },
+    {
+      "case": "ru",
+      "correct": true,
+      "output": "После обновления обе службы были остановлены."
+    },
+    {
+      "case": "sort",
+      "correct": false,
+      "output": "aa,a,b,cc,bb"
+    },
+    {
+      "case": "state",
+      "correct": true,
+      "output": "СОСНА-17 КЛЁН-48"
+    },
+    {
+      "case": "logic",
+      "correct": true,
+      "output": "АВБ"
+    }
+  ]
+}

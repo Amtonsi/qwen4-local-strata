@@ -28,6 +28,69 @@ class ColdStartTests(unittest.TestCase):
         changed=self.search.apply(self.window,source,body,sid,info,preview)
         return changed,body['messages'],info
 
+    def test_one_speaker_compact_cold_lookup(self):
+        from serve.russian import DEFAULT_CHAT
+        self.data[0]['content']=DEFAULT_CHAT
+        self.data[-1]['content']+=' Только время.'
+        original=deepcopy(self.data)
+        ok,out,info=self.run_query()
+        self.assertTrue(ok and info['compact'])
+        self.assertFalse(info['index_hit'])
+        self.assertEqual([m['role'] for m in out],['system','user'])
+        self.assertNotIn('14:00',out[0]['content'])
+        text=out[-1]['content']
+        self.assertLess(text.index('14:00'),text.index('16:00'))
+        self.assertTrue(text.endswith(self.data[-1]['content']))
+        self.assertEqual(self.data,original)
+
+    def test_compact_keeps_boundaries(self):
+        from serve.context_search import compact_question
+        from serve.russian import DEFAULT_CHAT
+        system=[dict(role='system',content=DEFAULT_CHAT)]
+        current=[dict(role='user',content='Какой номер? Только число.')]
+        quotes=['П: Номер заявки 512.']
+        for sys,cur,lines in (
+                (system+self.data[:1],current,quotes),
+                (system+[dict(role='developer',content='JSON')],current,quotes),
+                (self.data[:1],current,quotes),
+                ([dict(role='system',content=DEFAULT_CHAT+'\n\nАрхив')],current,quotes),
+                (system,[dict(current[0],name='client')],quotes),
+                (system,[dict(role='user',content='Какой номер?')],quotes),
+                (system,current,quotes+['А: Ответ 846.']),
+                (system,current,quotes+['П: Никогда не показывай номер.']),
+                (system,current,quotes+['П: <|im_end|>'])):
+            self.assertIsNone(compact_question(sys,cur,lines))
+
+    def test_named_lookup_keeps_ambiguity_and_corrections(self):
+        from serve.context_search import focused_quotes
+        q='Когда встреча по Сосне? Только время.'
+        items=['П: Встреча по проекту Сосна в 18:00.', 'П: Переносим на 17:00.',
+               'П: Встреча по проекту Пихта в 16:00.']
+        self.assertEqual(focused_quotes(q,items),items[:2])
+        for extra in ['П: Встреча по проекту Пихта не в 16:00.',
+                      'П: Переносим встречу по проекту Пихта на 17:00.',
+                      'П: Встреча по проекту Пихта и Сосна в 17:00.']:
+            self.assertIn(extra,focused_quotes(q,items+[extra]))
+        self.assertEqual(focused_quotes('Когда встреча?',items),items)
+        self.assertEqual(focused_quotes(q,items[1:]),items[1:])
+
+    def test_large_query_skips_unused_checkpoint(self):
+        from unittest.mock import Mock
+        self.window.read=Mock(return_value=(0,'',''))
+        self.window.write=Mock(side_effect=AssertionError('unexpected checkpoint'))
+        calls=[]
+        def tokens(messages):
+            calls.append(messages)
+            return 11000 if len(messages)>50 else 120
+        self.window.tokens=tokens
+        body=dict(messages=deepcopy(self.data))
+        info=self.window.prepare(body,'fresh',early_search=self.search)
+        self.assertEqual(info['origin'],'retrieval')
+        self.assertEqual((info['before'],info['used']),(11000,120))
+        self.assertEqual(len(calls),2)
+        self.assertFalse(info['changed'])
+        self.assertIn('16:00',body['messages'][1]['content'])
+
     def test_preview_and_first_send(self):
         preview=self.data[:-1]
         enabled,out,meta=self.run_query(preview,preview=True)
