@@ -67,6 +67,17 @@ def compute_profile(key, profile, mode):
     return choice
 
 
+def checkpoint_mode(key):
+    # Choosing prefill also disables the server-wide checkpoint batch splits.
+    if key!='qwen4-heretic':
+        return False
+    path=CONFIG.with_name('strata-resume.local.txt')
+    try:
+        return not path.exists() or path.read_text('utf-8-sig').strip().lower()=='checkpoint'
+    except (OSError,UnicodeError):
+        return False
+
+
 def backend_post(path, data):
     req = urllib.request.Request(BASE+path, json.dumps(data).encode(),
                                  {'Content-Type':'application/json'})
@@ -104,6 +115,7 @@ class SharedEngine:
         self.error = ''
         self.busy = 0
         self.mtp = False
+        self.checkpoints = False
         self.compute = 'stock'
         self.lookup_template = False
         self.startup_probe = None
@@ -122,7 +134,8 @@ class SharedEngine:
     def health(self):
         state = self.status()
         profile = self.profiles[self.selected]
-        return dict(model=profile['label'], model_id=self.selected, compute=self.compute, lookup_template=self.lookup_template,
+        return dict(model=profile['label'], model_id=self.selected, compute=self.compute,
+                    resume_strategy='checkpoint' if self.checkpoints else 'prefill', lookup_template=self.lookup_template,
                     startup_probe=self.startup_probe, max_context=CONTEXT,
                     images=bool(profile.get('vision')), loaded=state == 'loaded', mtp=self.mtp and state=='loaded',
                     status='ok' if state == 'loaded' else state, error=self.error,
@@ -146,6 +159,7 @@ class SharedEngine:
             self.process.wait(timeout=20)
         self.state = 'unloaded'
         self.mtp = False
+        self.checkpoints = False
         self.compute = 'stock'
         self.lookup_template = False
         self.startup_probe = None
@@ -179,8 +193,6 @@ class SharedEngine:
                     '--no-ui', '--no-warmup', '--cors-origins','http://127.0.0.1:18080']
             # RTX 3050 Ti 4 GB. Keep a small expert cache and use larger prompt batches.
             if fast:
-                # Avoid splitting short prompts at each chat boundary for
-                # recurrent checkpoints. Exact growing prefixes still reuse KV.
                 args.remove('--no-warmup')
                 for option, value in [('-t','6'),('-tb','10'),('--batch-size','512'),('--ubatch-size','512')]:
                     args[args.index(option)+1] = value
@@ -204,6 +216,11 @@ class SharedEngine:
                     # Fit compact prefixes in RAM. b13468 skips the full 8192 state
                     # (~273 MiB), avoiding eviction of the prepared continuation.
                     args[args.index('--cache-ram')+1] = '160'
+                if checkpoint_mode(key):
+                    # Reuse user boundaries during the ordinary full prompt pass.
+                    args[args.index('--ctx-checkpoints')+1]='6'
+                    args.extend(['--checkpoint-min-step','3200'])
+                if plan != 'stock':
                     # Keep both the final main block and MTP experts on the GPU.
                     i = args.index('--cpu-moe')
                     args[i:i+1] = ['--n-cpu-moe', '39']
@@ -243,6 +260,7 @@ class SharedEngine:
                             tmp.write_text(key,encoding='utf8')
                             os.replace(tmp,CHOICE)
                             self.lookup_template = '--chat-template-file' in args
+                            self.checkpoints='--checkpoint-min-step' in args
                             self.compute=plan
                             self.mtp=fast and mtp
                             self.state='loaded'
@@ -535,9 +553,14 @@ def serve_shared(bridge, port):
                                     (resume_cache is True or
                                      (resume_cache is None and body['cache_prompt'] is True))):
                                 from serve.turn_window import stage_resume
-                                staged=stage_resume(body,info,count,backend_post)
-                            return rolling.send(self,body,CONTEXT,count,
-                                                lambda part: rolling.request_events(HTTP,BASE,part),segment,
+                                staged=stage_resume(body,info,count,backend_post,
+                                                    checkpoints=engine.checkpoints)
+                            def generate_part(part):
+                                # Time through the last count immediately before inference.
+                                if thinking and 'before_inference_ms' not in info:
+                                    info['before_inference_ms']=round((time.perf_counter()-wait_start)*1000,2)
+                                return rolling.request_events(HTTP,BASE,part)
+                            return rolling.send(self,body,CONTEXT,count,generate_part,segment,
                                                 source=source if thinking else None,
                                                 packed=body['messages'] if thinking and info['method']=='packed' else staged,
                                                 staged=staged is not None)

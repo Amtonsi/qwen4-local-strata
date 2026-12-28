@@ -270,6 +270,48 @@ class RollingTests(unittest.TestCase):
         self.assertIsNone(stage_resume(body,info,lambda *a:650,unavailable))
         self.assertEqual(info['staged']['status'],'failed')
 
+    def test_checkpoint_plans_preserve_the_original_prefix_and_task(self):
+        from serve.turn_window import stage_resume,expand_history
+        fixed=[dict(role='system',content='Стиль'),dict(role='developer',content='Задача')]
+        history=[]
+        for n in range(16):
+            history.extend([dict(role='user',content='\n'.join(
+                f'Запись {n}. Число {j}. Итог сверили.' for j in range(8))),
+                dict(role='assistant',content='Да')])
+        task=dict(role='user',content='Сравни')
+        body=dict(messages=fixed+history+[task],chat_template_kwargs={},max_tokens=512)
+        info=dict(used=8161,total=8192,method='full')
+        calls=[]
+        def count(ms,opts):
+            calls.append(ms)
+            return 6000+100*next(i for i,m in enumerate(ms[2:]) if '⟦' in m['content'])
+        def unexpected(*args):
+            self.fail('Extra inference during planning')
+        plan=stage_resume(body,info,count,unexpected,checkpoints=True)
+        self.assertEqual(plan[:12],body['messages'][:12])
+        self.assertIs(plan[-1],task)
+        self.assertEqual(expand_history(plan[2:-1]),history)
+        self.assertEqual((info['staged']['unchanged'],info['staged']['input']),(10,7000))
+        self.assertEqual(info['staged']['discarded'],0)
+        self.assertLessEqual(len(calls),5)
+        self.assertIsNone(stage_resume(body,dict(info),lambda *_:7140,unexpected,checkpoints=True))
+        self.assertIsNone(stage_resume(body,dict(info,used=7000),unexpected,unexpected,checkpoints=True))
+
+    def test_checkpoint_skips_ambiguous_markers_and_plain_or_unmeasured_text(self):
+        from serve.turn_window import stage_resume
+        def unexpected(*args):
+            self.fail('Unexpected request')
+        info=dict(used=8191,total=8192,method='full')
+        body=dict(messages=[dict(role='user',content='Письмо'),dict(role='assistant',content='Ок'),
+                            dict(role='user',content='Проверка')],chat_template_kwargs={})
+        self.assertIsNone(stage_resume(body,info,unexpected,unexpected,checkpoints=True))
+        body['messages'][0]['content']='Строка 1\nСтрока 2\nСтрока 3\nСтрока 4'
+        body['messages'][1]['content']='⟦по порядку 1,2⟧'
+        self.assertIsNone(stage_resume(body,info,unexpected,unexpected,checkpoints=True))
+        body['messages'][1]['content']='Ок'
+        self.assertIsNone(stage_resume(body,info,lambda *_:0,unexpected,checkpoints=True))
+        self.assertEqual(info['staged']['status'],'failed')
+
     def test_resume_cache_only_after_first_pass(self):
         parts=[('фрагмент','','length',32),('далее','ок','stop',8)]
         self.run_parts(parts,cache_prompt=False,chat_template_kwargs={'enable_thinking':True})

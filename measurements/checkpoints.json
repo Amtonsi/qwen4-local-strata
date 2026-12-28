@@ -1,0 +1,337 @@
+{
+  "engine": "llama.cpp b13468",
+  "strategy": "checkpoint",
+  "max_prep_ms": 1000,
+  "full_window": [
+    {
+      "headers_ms": 25889.17,
+      "prepare_ms": 41.86,
+      "before_inference_ms": 141.26,
+      "staged": {
+        "status": "planned",
+        "strategy": "checkpoint",
+        "input": 6913,
+        "unchanged": 52,
+        "discarded": 0,
+        "round_trip": true,
+        "ms": 82.56
+      },
+      "client": false,
+      "compute": "resident",
+      "model": "qwen4-heretic",
+      "capacity": 8192,
+      "round_trip": true,
+      "measured_input": 8161,
+      "prepared_input": 8161,
+      "auto": false,
+      "split": 0,
+      "reuse": false,
+      "replay": [
+        {
+          "input": 6944,
+          "cached": 6683,
+          "read_ms": 1911.406
+        }
+      ],
+      "packed_input": 844,
+      "method": "full",
+      "first_ms": 25889.85,
+      "resume_ms": [
+        1953.82
+      ],
+      "reasoning_chars": [
+        52,
+        140
+      ],
+      "switches": [
+        {
+          "used": 6944,
+          "total": 8192,
+          "threshold": 8192,
+          "rolls": 1,
+          "thinking": true,
+          "history_mode": "packed",
+          "draft_exact": true,
+          "occupied": 8192,
+          "previous_prompt": 8161,
+          "generated": 31,
+          "cached": 0,
+          "compact_ms": 19.75
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 15105,
+          "completion_tokens": 114,
+          "total_tokens": 15219,
+          "prompt_tokens_details": {
+            "cached_tokens": 6683
+          }
+        }
+      ],
+      "done": 1,
+      "ids": 1,
+      "finish": [
+        "stop"
+      ],
+      "correct": true,
+      "seconds": 33.173,
+      "strict_window_pass": true
+    },
+    {
+      "headers_ms": 27032.49,
+      "prepare_ms": 26.45,
+      "before_inference_ms": 215.35,
+      "staged": {
+        "status": "planned",
+        "strategy": "checkpoint",
+        "input": 6913,
+        "unchanged": 52,
+        "discarded": 0,
+        "round_trip": true,
+        "ms": 154.47
+      },
+      "client": false,
+      "compute": "resident",
+      "model": "qwen4-heretic",
+      "capacity": 8192,
+      "round_trip": true,
+      "measured_input": 8161,
+      "prepared_input": 8161,
+      "auto": false,
+      "split": 0,
+      "reuse": false,
+      "replay": [
+        {
+          "input": 6943,
+          "cached": 6683,
+          "read_ms": 1889.66
+        }
+      ],
+      "packed_input": 844,
+      "method": "full",
+      "first_ms": 27032.68,
+      "resume_ms": [
+        1931.4
+      ],
+      "reasoning_chars": [
+        72,
+        489
+      ],
+      "switches": [
+        {
+          "used": 6943,
+          "total": 8192,
+          "threshold": 8192,
+          "rolls": 1,
+          "thinking": true,
+          "history_mode": "packed",
+          "draft_exact": true,
+          "occupied": 8191,
+          "previous_prompt": 8161,
+          "generated": 30,
+          "cached": 0,
+          "compact_ms": 19.42
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 15104,
+          "completion_tokens": 220,
+          "total_tokens": 15324,
+          "prompt_tokens_details": {
+            "cached_tokens": 6683
+          }
+        }
+      ],
+      "done": 1,
+      "ids": 1,
+      "finish": [
+        "stop"
+      ],
+      "correct": true,
+      "seconds": 40.382,
+      "strict_window_pass": false
+    },
+    {
+      "headers_ms": 29830.21,
+      "prepare_ms": 17.68,
+      "before_inference_ms": 158.12,
+      "staged": {
+        "status": "planned",
+        "strategy": "checkpoint",
+        "input": 6913,
+        "unchanged": 52,
+        "discarded": 0,
+        "round_trip": true,
+        "ms": 124.23
+      },
+      "client": false,
+      "compute": "resident",
+      "model": "qwen4-heretic",
+      "capacity": 8192,
+      "round_trip": true,
+      "measured_input": 8161,
+      "prepared_input": 8161,
+      "auto": false,
+      "split": 0,
+      "reuse": false,
+      "replay": [
+        {
+          "input": 6944,
+          "cached": 6683,
+          "read_ms": 1935.115
+        }
+      ],
+      "packed_input": 844,
+      "method": "full",
+      "first_ms": 29830.74,
+      "resume_ms": [
+        1977.18
+      ],
+      "reasoning_chars": [
+        52,
+        393
+      ],
+      "switches": [
+        {
+          "used": 6944,
+          "total": 8192,
+          "threshold": 8192,
+          "rolls": 1,
+          "thinking": true,
+          "history_mode": "packed",
+          "draft_exact": true,
+          "occupied": 8192,
+          "previous_prompt": 8161,
+          "generated": 31,
+          "cached": 0,
+          "compact_ms": 20.59
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 15105,
+          "completion_tokens": 194,
+          "total_tokens": 15299,
+          "prompt_tokens_details": {
+            "cached_tokens": 6683
+          }
+        }
+      ],
+      "done": 1,
+      "ids": 1,
+      "finish": [
+        "stop"
+      ],
+      "correct": true,
+      "seconds": 41.92,
+      "strict_window_pass": true
+    },
+    {
+      "headers_ms": 29096.54,
+      "prepare_ms": 30.67,
+      "before_inference_ms": 184.52,
+      "staged": {
+        "status": "planned",
+        "strategy": "checkpoint",
+        "input": 6943,
+        "unchanged": 52,
+        "discarded": 0,
+        "round_trip": true,
+        "ms": 120.37
+      },
+      "client": false,
+      "compute": "resident",
+      "model": "qwen4-heretic",
+      "capacity": 8192,
+      "round_trip": true,
+      "measured_input": 8191,
+      "prepared_input": 8191,
+      "auto": false,
+      "split": 0,
+      "reuse": false,
+      "replay": [
+        {
+          "input": 6944,
+          "cached": 6713,
+          "read_ms": 1853.286
+        }
+      ],
+      "packed_input": 768,
+      "method": "full",
+      "first_ms": 29096.73,
+      "resume_ms": [
+        1897.42
+      ],
+      "reasoning_chars": [
+        3,
+        468
+      ],
+      "switches": [
+        {
+          "used": 6944,
+          "total": 8192,
+          "threshold": 8192,
+          "rolls": 1,
+          "thinking": true,
+          "history_mode": "packed",
+          "draft_exact": true,
+          "occupied": 8192,
+          "previous_prompt": 8191,
+          "generated": 1,
+          "cached": 0,
+          "compact_ms": 20.52
+        }
+      ],
+      "usage": [
+        {
+          "prompt_tokens": 15135,
+          "completion_tokens": 224,
+          "total_tokens": 15359,
+          "prompt_tokens_details": {
+            "cached_tokens": 6713
+          }
+        }
+      ],
+      "done": 1,
+      "ids": 1,
+      "finish": [
+        "stop"
+      ],
+      "correct": true,
+      "seconds": 42.234,
+      "strict_window_pass": true
+    }
+  ],
+  "short_summary": {
+    "model": "qwen4-heretic",
+    "compute": "resident",
+    "n": 15,
+    "correct": 15,
+    "full_under_1s": 12,
+    "total_median_s": 0.921214,
+    "total_max_s": 1.300446,
+    "finished": 15,
+    "under_1s": 12,
+    "median_s": 0.921,
+    "p95_s": 1.3001
+  },
+  "short_ms": [
+    912.155,
+    981.903,
+    1148.957,
+    995.345,
+    926.306,
+    856.347,
+    1068.553,
+    921.214,
+    809.186,
+    814.895,
+    974.652,
+    887.317,
+    885.669,
+    778.116,
+    1300.446
+  ]
+}

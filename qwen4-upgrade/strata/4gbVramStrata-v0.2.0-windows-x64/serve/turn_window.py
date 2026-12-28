@@ -238,8 +238,39 @@ def prepare(body,capacity,count,*,early=True):
                 prepare_ms=round((time.monotonic()-started)*1000,2))
 
 
-def stage_resume(body,info,count,post):
-    """Seed only a reversible continuation prefix in llama-server's bounded RAM cache."""
+def checkpoint_prefix(history,fixed,task,options,count,limit):
+    """Search user boundaries for a long, unchanged prefix.
+
+    Packing can be non-monotone. Only use a measured, round-tripped fit.
+    Missing a better boundary affects reuse, never which messages survive.
+    """
+    if any(tag in m['content'] for m in history for tag in (MARK,PAIR,REPLY)):
+        return None
+    cuts=[i for i,m in enumerate(history) if m['role']=='user']
+    lo,hi=0,len(cuts)
+    best=None
+    while lo<hi:
+        mid=(lo+hi)//2
+        i=cuts[mid]
+        tail=pack_history(history[i:])
+        if tail==history[i:]:
+            hi=mid
+            continue
+        prefix=fixed+history[:i]+tail+[task]
+        size=count(prefix,options)
+        if type(size) is not int or size<=0:
+            raise ValueError('Invalid input count')
+        if size>limit:
+            hi=mid
+            continue
+        best=prefix,size,i
+        lo=mid+1
+    if best and expand_history(best[0][len(fixed):-1])==history:
+        return best
+
+
+def stage_resume(body,info,count,post,*,checkpoints=False):
+    """Plan a reversible continuation or explicitly seed the older RAM cache."""
     room=info['total']-info['used']
     limit=body.get('max_tokens') or -1
     if (info['method']!='full' or not 0<room<=128 or type(limit) is not int
@@ -252,13 +283,25 @@ def stage_resume(body,info,count,post):
     history=source[pos:-1]
     if not history or any(m['role'] not in ('user','assistant') for m in history):
         return None
-    packed=pack_history(history)
-    if packed==history:
-        return None
-    prefix=source[:pos]+packed+source[-1:]
-    options=body['chat_template_kwargs']
     start=time.monotonic()
+    options=body['chat_template_kwargs']
     try:
+        if checkpoints:
+            plan=checkpoint_prefix(history,source[:pos],source[-1],options,count,
+                                   info['total']-room-1024)
+            if not plan:
+                return None
+            prefix,size,kept=plan
+            # Only the later usage event can tell us how many tokens
+            # llama.cpp actually restored during the second part.
+            info['staged']=dict(status='planned',strategy='checkpoint',input=size,
+                                unchanged=kept,discarded=0,round_trip=True,
+                                ms=round((time.monotonic()-start)*1000,2))
+            return prefix
+        packed=pack_history(history)
+        if packed==history:
+            return None
+        prefix=source[:pos]+packed+source[-1:]
         size=count(prefix,options)
         # Avoid a second long prefill or a partial/truncated staging request.
         if not 0<size<=min(2048,info['total']-room-1024):

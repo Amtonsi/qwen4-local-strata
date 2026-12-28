@@ -129,7 +129,9 @@ def run(rows,auto=False,split=0,reuse=False,stage=True,client=False):
     switches=[]
     usage=[]
     with HTTP.open(req,timeout=900) as stream:
+        headers_ms=round((time.monotonic()-start)*1000,2)
         info=json.loads(stream.headers['X-Strata-Context'])
+        print('Headers ms',headers_ms,'plan',info.get('staged'),flush=True)
         for line in stream:
             if line.strip()==b'data: [DONE]':
                 done+=1
@@ -162,7 +164,9 @@ def run(rows,auto=False,split=0,reuse=False,stage=True,client=False):
                 answer+=delta.get('content') or ''
                 if choice.get('finish_reason'):
                     stops.append(choice['finish_reason'])
-    return dict(staged=info.get('staged'),client=client,compute=h['compute'],model=h['model_id'],capacity=SIZE,round_trip=restored,measured_input=n,prepared_input=info['used'],
+    return dict(headers_ms=headers_ms,prepare_ms=info.get('prepare_ms'),
+                before_inference_ms=info.get('before_inference_ms'),
+                staged=info.get('staged'),client=client,compute=h['compute'],model=h['model_id'],capacity=SIZE,round_trip=restored,measured_input=n,prepared_input=info['used'],
                 auto=auto,split=split,reuse=reuse,replay=replay,packed_input=expected,method=info['method'],first_ms=first,resume_ms=gaps,reasoning_chars=reasons,switches=switches,usage=usage,done=done,ids=len(ids),
                 finish=stops,correct=verify_answer(answer),seconds=round(time.monotonic()-start,3))
 
@@ -187,7 +191,15 @@ def passed(row):
     change=row['switches'][0]
     usage=row['usage'][0]
     staged=row.get('staged')
-    if staged:
+    cached=0
+    if staged and staged.get('strategy')=='checkpoint':
+        if (staged['status']!='planned' or staged['discarded']!=0 or not staged['round_trip']
+                or len(row['replay'])!=1 or row['replay'][0]['input']!=change['used']
+                or not 0<row['replay'][0]['cached']<=staged['input']<=change['used']):
+            return False
+        cached=row['replay'][0]['cached']
+    elif staged:
+        cached=staged['input']
         if (staged.get('status')!='ready' or staged['cached']!=0
                 or staged['input']!=row['packed_input'] or len(row['replay'])!=1
                 or row['replay'][0]['cached']!=staged['input']
@@ -197,7 +209,7 @@ def passed(row):
             and change['generated']==SIZE-row['measured_input']
             and usage['prompt_tokens']==row['measured_input']+change['used']
             and usage['completion_tokens']>change['generated']
-            and usage['prompt_tokens_details']['cached_tokens']==(staged['input'] if staged else 0)
+            and usage['prompt_tokens_details']['cached_tokens']==cached
             and change['thinking'] and change['occupied']==SIZE
             and row['round_trip'] and change['history_mode']=='packed'
             and change['draft_exact'] and change['used']<SIZE
@@ -211,6 +223,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,default=Path('window8192.local.json'))
     parser.add_argument('--room',type=int,default=31,choices=range(1,513),metavar='N')
+    parser.add_argument('--max-prep-ms',type=float,help='Require all bridge preparation before this deadline')
     parser.add_argument('--max-gap-ms',type=float)
     parser.add_argument('--auto',action='store_true',help='Use normal early packing instead of forcing full first input')
     parser.add_argument('--split',type=int,default=0,help='Force short parts to test a growing prefix')
@@ -227,6 +240,10 @@ if __name__=='__main__':
     print(result)
     if not (args.auto or args.split or args.no_stage) and not result['staged']:
         raise SystemExit('Missing staged prefix')
+    if args.max_prep_ms is not None and (not result['staged'] or
+            result['before_inference_ms'] is None or
+            max(result['before_inference_ms'],result['staged']['ms'])>=args.max_prep_ms):
+        raise SystemExit('Preparation too slow or missing')
     if args.max_gap_ms is not None and (not result['resume_ms'] or any(gap is None or gap>=args.max_gap_ms for gap in result['resume_ms'])):
         raise SystemExit('Resume too slow')
     if not passed(result):
