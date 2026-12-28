@@ -31,9 +31,10 @@ class RollingTests(unittest.TestCase):
         second=self.sent[1]['messages']
         self.assertEqual(second[0]['content'],'Кратко.')
         self.assertEqual(second[-2]['content'],'Текущая задача')
-        self.assertLess(len(second[-1]['reasoning_content']),4200)
+        self.assertEqual(second[-1]['reasoning_content'],'начало '*600)
         self.assertTrue(second[-1]['reasoning_content'].endswith('начало '))
         self.assertEqual(self.sent[2]['messages'][-1]['content'],'один ')
+        self.assertEqual(self.sent[2]['messages'][-1]['reasoning_content'],'начало '*600+'продолжение')
         self.assertTrue(all(x['cache_prompt'] is False for x in self.sent[1:]))
         self.assertEqual(len([e for e in events if 'strata_context' in e]),2)
         choices=[e['choices'][0] for e in events if e['choices']]
@@ -68,7 +69,7 @@ class RollingTests(unittest.TestCase):
             sizes.append(n)
             return n
         def backend(b):
-            self.assertLessEqual(sizes[-1]+b['max_tokens'],8192-96)
+            self.assertEqual(count(b['messages'],{})+b['max_tokens'],8192)
             parts.append(b)
             n=b['max_tokens'] if len(parts)<3 else 2
             delta=({'reasoning_content':str(len(parts))*n} if len(parts)<3 else {'content':'OK'})
@@ -76,7 +77,7 @@ class RollingTests(unittest.TestCase):
                        timings={'predicted_n':n,'prompt_n':sizes[-1]})
         body=dict(model='test',stream=True,stream_options={'include_usage':True},
                   chat_template_kwargs={'enable_thinking':True},
-                  messages=[dict(role='user',content='старая запись. '*215),dict(role='assistant',content='Да.'),
+                  messages=[dict(role='user',content='старая запись. '*150),dict(role='assistant',content='Да.'),
                             dict(role='user',content='задача')])
         frames=list(roll(body,8192,count,backend))
         self.assertEqual(len(parts),3)
@@ -95,3 +96,83 @@ class RollingTests(unittest.TestCase):
             self.assertEqual(body['chat_template_kwargs']['reasoning_effort'],target)
             self.assertNotIn('reasoning_effort',body)
         self.assertFalse(configure(dict(reasoning_effort='none')))
+
+    def test_real_slot_size_before_any_checkpoint(self):
+        from serve.rolling import roll
+        from serve.turn_window import prepare
+        rows=[dict(role='user',content='Журнал '+str(i)) for i in range(64)]
+        rows.append(dict(role='user',content='Вопрос'))
+        body=dict(model='test',messages=rows,chat_template_kwargs={'enable_thinking':True})
+        def count(ms,opts):
+            self.assertTrue(opts['enable_thinking'])
+            return 8191 if len(ms)>=65 else 720
+        info=prepare(body,8192,count)
+        self.assertEqual(info['used'],8191)
+        self.assertIs(body['messages'],rows)
+        calls=[]
+        def backend(b):
+            calls.append(b)
+            first=len(calls)==1
+            if first:
+                self.assertEqual(b['max_tokens'],1)
+            else:
+                self.assertEqual(b['messages'][-1].get('reasoning_content'),'черновик')
+                self.assertFalse(any('черновик' in m['content'] for m in b['messages']))
+            yield dict(id='id',choices=[dict(delta=({'reasoning_content':'черновик'} if first
+                       else {'content':'OK'}),finish_reason='length' if first else 'stop')],
+                       usage=dict(prompt_tokens=8191 if first else 720,completion_tokens=1))
+        frames=list(roll(body,8192,count,backend))
+        change=next(e['strata_context'] for e in frames if 'strata_context' in e)
+        self.assertEqual(change['occupied'],8192)
+        self.assertEqual(change['history_mode'],'excerpts')
+        self.assertTrue(change['draft_exact'])
+
+    def test_lossless_lines_preserve_values_roles_and_exceptions(self):
+        from serve.turn_window import pack_lines,expand_lines
+        text='\n'.join('Строка '+i+' — подтверждена сверка по журналу №17.' for i in
+                         ('005','005','102','9','01'))+'\nИсключение №9 отменено.\n'
+        self.assertLess(len(pack_lines(text)),len(text))
+        self.assertEqual(expand_lines(pack_lines(text)),text)
+        self.assertEqual(pack_lines('one\ntwo\nthree'),'one\ntwo\nthree')
+
+    def test_no_room_for_system_and_user(self):
+        from serve.turn_window import prepare
+        with self.assertRaises(ValueError):
+            prepare(dict(messages=[dict(role='user',content='вопрос')],chat_template_kwargs={}),
+                    8192,lambda ms,kwargs:8192)
+
+    def test_oversized_history_keeps_middle_and_correction(self):
+        from serve.turn_window import prepare
+        rows=[dict(role='user',content=f'Запись журнала отгрузки {i}.') for i in range(320)]
+        rows[160]=dict(role='user',content='Проект «Берилл» отправлен в Омск, номер 847.')
+        rows[-1]=dict(role='user',content='Исправление по проекту «Берилл». Теперь номер 739 вместо 847.')
+        task=dict(role='user',content='Какой номер и город у проекта «Берилл»?')
+        source=[dict(role='system',content='Точно.')]+rows+[task]
+        body=dict(messages=source,chat_template_kwargs={'enable_thinking':True})
+        info=prepare(body,8192,lambda ms,opts:sum(len(m['content'])+10 for m in ms))
+        self.assertEqual(info['method'],'excerpts')
+        self.assertIn('Омск',body['messages'][1]['content'])
+        self.assertIn('739 вместо 847',body['messages'][1]['content'])
+        self.assertIs(body['messages'][-1],task)
+        self.assertIs(body['messages'][0],source[0])
+        self.assertEqual(len(source),322)
+
+    def test_oversized_records_are_packed_before_extraction(self):
+        from serve.turn_window import prepare,expand_lines
+        log='\n'.join(f'Запись {i}. Контроль качества пройден.' for i in range(300))
+        task=dict(role='user',content='Проверь.')
+        source=[dict(role='user',content=log),dict(role='assistant',content='OK'),task]
+        body=dict(messages=source,chat_template_kwargs={'enable_thinking':True})
+        info=prepare(body,8192,lambda ms,opts:sum(len(m['content'])+10 for m in ms))
+        self.assertEqual(info['method'],'packed')
+        self.assertEqual(expand_lines(body['messages'][0]['content']),log)
+        self.assertEqual(source[0]['content'],log)
+        self.assertEqual(body['messages'][1:],source[1:])
+
+    def test_long_immutable_task_can_still_make_progress(self):
+        from serve.turn_window import fit
+        source=[dict(role='user',content='вопрос')]
+        ms,n,mode,exact=fit(source,8192,lambda ms,opts:7780,{},'часть')
+        self.assertEqual((n,mode,exact),(7780,'full',True))
+        self.assertEqual(ms[0],source[0])
+        self.assertEqual(ms[1]['reasoning_content'],'часть')

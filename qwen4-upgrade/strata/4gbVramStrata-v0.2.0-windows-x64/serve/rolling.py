@@ -3,8 +3,7 @@ import json
 import time
 import urllib.request
 
-from serve.context_background import extract
-from serve.context_window import PREFIX
+from serve.turn_window import fit
 
 # A single user-visible reply, not an unbounded background loop.
 TOTAL_LIMIT = 131072
@@ -54,12 +53,9 @@ def request_events(http, base, body):
     raise RuntimeError('Поток модели прерван до завершения.')
 
 
-def roll(body, capacity, count, backend, segment=None):
+def roll(body, capacity, count, backend, segment=None,source=None):
     original=body['messages']
-    pos=0
-    while pos<len(original)-1 and original[pos]['role'] in ('system','developer'):
-        pos+=1
-    fixed,history,question=original[:pos],original[pos:-1],original[-1]
+    source=source or original
     limit=body.get('max_tokens') or TOTAL_LIMIT
     if type(limit) is not int or limit < -1:
         raise ValueError('Некорректный лимит ответа.')
@@ -70,7 +66,6 @@ def roll(body, capacity, count, backend, segment=None):
     messages=original
     ident=None
     prior=''
-    saved=''
     reason=answer=''
     turns=used_out=used_in=cache=0
     prompt_ms=decode_ms=0
@@ -80,29 +75,15 @@ def roll(body, capacity, count, backend, segment=None):
         options=kwargs if thinking else {}
         started=time.monotonic()
         if turns:
-            # Rebuild from fixed inputs, never from a recursively growing transcript.
-            # Keep the last user task intact, and never promote generated text to system.
-            tail=answer or reason
-            for keep,chars in ((2304,1600),(1024,800),(384,320),(96,0)):
-                note=extract(saved,history,quick=True,budget=chars) if chars else ''
-                context=[dict(role='user',content=PREFIX+note)] if note else []
-                partial=[]
-                if answer:
-                    partial=[dict(role='assistant',content=answer[-keep:])]
-                elif thinking:
-                    partial=[dict(role='assistant',content='',reasoning_content=tail[-keep:])]
-                messages=fixed+context+[question]+partial
-                used=count(messages,options)
-                if used<=capacity-MARGIN-128:
-                    break
-            else:
-                raise RuntimeError('В окне не хватает места для задачи и продолжения. Уменьшите исходное сообщение.')
+            messages,used,mode,exact=fit(source,capacity,count,options,
+                                          reason if thinking or answer else '',answer,thinking)
             yield dict(ident,choices=[],strata_context=dict(used=used,total=capacity,
-                threshold=int(capacity*.70),rolls=turns,thinking=thinking,
-                compact_ms=round((time.monotonic()-started)*1000,2)))
+                threshold=capacity,rolls=turns,thinking=thinking,history_mode=mode,
+                draft_exact=exact,occupied=prompt+n,previous_prompt=prompt,generated=n,
+                cached=cached,compact_ms=round((time.monotonic()-started)*1000,2)))
         else:
             used=count(messages,options)
-        cap=min(segment or capacity,capacity-used-MARGIN,limit-used_out)
+        cap=min(segment or capacity,capacity-used,limit-used_out)
         if cap<=0:
             raise ValueError('Для продолжения не хватает места в окне. Сократите исходное сообщение.')
         payload=dict(body,messages=messages,max_tokens=cap,stream_options=dict(include_usage=True))
@@ -139,8 +120,10 @@ def roll(body, capacity, count, backend, segment=None):
             raise RuntimeError('Движок не сообщил причину остановки.')
         n=usage.get('completion_tokens',stats.get('predicted_n',0))
         used_out+=n
-        used_in+=usage.get('prompt_tokens',stats.get('prompt_n',used))
-        cache+=stats.get('cache_n',0)
+        prompt=usage.get('prompt_tokens',stats.get('prompt_n',used))
+        cached=usage.get('prompt_tokens_details',{}).get('cached_tokens',stats.get('cache_n',0))
+        used_in+=prompt
+        cache+=cached
         prompt_ms+=stats.get('prompt_ms',0)
         decode_ms+=stats.get('predicted_ms',0)
         turns+=1
@@ -153,9 +136,8 @@ def roll(body, capacity, count, backend, segment=None):
         prior=chunk
         if thinking and budget>0:
             budget=max(0,budget-n)
-        reason=(reason+chunk_reason)[-2304:]
-        answer=(answer+chunk_text)[-2304:]
-        saved=extract(saved,[dict(role='assistant',content=chunk)],quick=True,budget=1100)
+        reason+=chunk_reason
+        answer+=chunk_text
     if ident is None:
         raise RuntimeError('Пустой ответ движка.')
     timing=dict(prompt_n=used_in,predicted_n=used_out,cache_n=cache,prompt_ms=round(prompt_ms,3),
@@ -168,8 +150,8 @@ def roll(body, capacity, count, backend, segment=None):
                    total_tokens=used_out+used_in,prompt_tokens_details=dict(cached_tokens=cache)))
 
 
-def send(handler,body,capacity,count,backend,segment=None):
-    frames=roll(body,capacity,count,backend,segment=segment)
+def send(handler,body,capacity,count,backend,segment=None,source=None):
+    frames=roll(body,capacity,count,backend,segment=segment,source=source)
     first=next(frames)
     handler.send_response(200)
     handler.send_header('Content-Type','text/event-stream')

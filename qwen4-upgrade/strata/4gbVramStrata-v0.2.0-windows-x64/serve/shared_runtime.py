@@ -460,7 +460,24 @@ def serve_shared(bridge, port):
                         source=body['messages']
                         mode=body.pop('context_mode','auto')
                         search=db.prefill.search if mode=='auto' and not thinking and not body.get('tools') else None
-                        info=window.prepare(body,session,preview,early_search=search)
+                        def count(ms,kwargs):
+                            params={'messages':ms}
+                            if kwargs:
+                                params['chat_template_kwargs']=kwargs
+                            try:
+                                n=local_json('/v1/chat/completions/input_tokens',params)['input_tokens']
+                                if type(n) is int and n>0:
+                                    return n
+                            except (OSError,ValueError,KeyError):
+                                pass
+                            prompt=local_json('/apply-template',params)['prompt']
+                            return len(local_json('/tokenize',dict(content=prompt,parse_special=True,
+                                                                    add_special=False))['tokens'])
+                        if thinking:
+                            from serve.turn_window import prepare
+                            info=prepare(body,CONTEXT,count)
+                        else:
+                            info=window.prepare(body,session,preview,early_search=search)
                         info["bridge_lock_ms"]=lock_ms
                         indexed=info['origin']=='retrieval'
                         if search and not indexed:
@@ -500,21 +517,9 @@ def serve_shared(bridge, port):
                         limit=body.get('max_tokens') or -1
                         if (can_roll and not body.get("grammar") and not info.get("compact") and
                                 (thinking or segment or limit==-1 or limit>CONTEXT-info['used']-rolling.MARGIN)):
-                            def count(ms,kwargs):
-                                params={'messages':ms}
-                                if kwargs:
-                                    params['chat_template_kwargs']=kwargs
-                                try:
-                                    n=local_json('/v1/chat/completions/input_tokens',params)['input_tokens']
-                                    if type(n) is int and n>0:
-                                        return n
-                                except (OSError,ValueError,KeyError):
-                                    pass
-                                prompt=local_json('/apply-template',params)['prompt']
-                                return len(local_json('/tokenize',dict(content=prompt,parse_special=True,
-                                                                        add_special=False))['tokens'])
                             return rolling.send(self,body,CONTEXT,count,
-                                                lambda part: rolling.request_events(HTTP,BASE,part),segment)
+                                                lambda part: rolling.request_events(HTTP,BASE,part),segment,
+                                                source=source if thinking else None)
                     if preview:
                         return self.json(400,{'error':{'message':'Для этого клиента контекстом управляет приложение.'}})
                     return self.proxy(path,json.dumps(body,ensure_ascii=False).encode(),streaming=bool(body.get('stream')))
