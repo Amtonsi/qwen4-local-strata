@@ -19,6 +19,10 @@ BROAD = re.compile(r'(?i)вс[еёюх]\s+(?:истори|бесед|чат|пе
                    r'резюмир|сравни|продолж|дословн|перепиши|переведи|разбери|проанализир|'
                    r'содержим\w* файл|исправь|рефактор|отлад|напиши код|summari[sz]|all messages|full context|continue|verbatim|translate|rewrite|compare')
 CHANGE = re.compile(r'(?i)\b(?:теперь|исправ\w*|поменя\w*|отмен\w*|перенос\w*|перенес\w*|окончател\w*|вместо|обнов\w*|замен\w*|новый|уточнен\w*|actually|instead|changed|cancelled)\b')
+IDENTIFIER = re.compile(r'(?i)\b(?:код|номер|артикул|ячейка|идентификатор|code|identifier)\b')
+REPLACEMENT = re.compile(
+    r'(?i)^(?:(?:исправление|поправка|уточнение|теперь)[: ,—-]+)?'
+    r'(?P<new>[\w-]{2,40})\s+вместо\s+(?P<old>[\w-]{2,40})[.!]?$')
 CLOCK = re.compile(r'\b(?:[01]?\d|2[0-3]):[0-5]\d\b')
 MOVE = re.compile(r'(?i)^(?:переносим|перенесли|перенесём|перенесем|перенеси)\s+на\s+'
                   r'(?:(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье|завтра|сегодня)\s+)?'
@@ -117,6 +121,26 @@ class Index:
             # A short unnamed reschedule can follow several neutral turns.
             # Stop at the next event or clock instead of borrowing its time.
             anchor,author,text,_,_=self.rows[first]
+            # Only follow unambiguous, exact ID substitutions from the user.
+            # Another occurrence of the old ID may belong to a different project.
+            if point and author=='П' and IDENTIFIER.search(text):
+                ids={w for w in self.rows[first][3] if len(w)>=3 and any(c.isdigit() for c in w)
+                     and self.df[w]==2}
+                for j in range(first+1,n):
+                    if not ids:
+                        break
+                    _,who,part,freq,_=self.rows[j]
+                    if who!='П' or ids.isdisjoint(freq):
+                        continue
+                    match=REPLACEMENT.fullmatch(part.casefold())
+                    if not match or match['old'] not in ids:
+                        continue
+                    add(j,220)
+                    if j not in picked:
+                        return []
+                    ids.remove(match['old'])
+                    if self.df[match['new']]==2:
+                        ids.add(match['new'])
             timed_question = point and author=='П' and EVENT.search(text) and CLOCK.search(text)
             if timed_question:
                 for j in range(first+1,n):

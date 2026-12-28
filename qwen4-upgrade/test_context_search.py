@@ -110,3 +110,14 @@ class ColdStartTests(unittest.TestCase):
         self.assertIn('16:00',self.run_query()[1][1]['content'])
         self.data[53]['content']='Созвон по проекту Сосна назначен на пятницу в 12:30.'
         self.assertNotIn('16:00',self.run_query()[1][1]['content'])
+
+    def test_explicit_identifier_correction_chain(self):
+        self.data[7]['content']='Код проекта Маяк — 714.'
+        self.data[29]['content']='Исправление: 927 вместо 714.'
+        self.data[51]['content']='Исправление: 681 вместо 927.'
+        self.data[61]['content']='Исправление: 114 вместо 715.'
+        self.data[-1]['content']='Какой код проекта Маяк?'
+        quote=self.run_query()[1][1]['content']
+        self.assertIn('927 вместо 714',quote)
+        self.assertIn('681 вместо 927',quote)
+        self.assertNotIn('114 вместо',quote)

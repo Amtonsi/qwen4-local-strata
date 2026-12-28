@@ -1,0 +1,198 @@
+{
+  "profile": "qwen4-heretic",
+  "load_s": null,
+  "requests": [
+    {
+      "test": "mayak",
+      "after_c": 76,
+      "ttft": 1.6975457000080496,
+      "total": 1.9070838000043295,
+      "cache_n": 0,
+      "prompt_ms": 1535.159,
+      "prompt_n": 136,
+      "lock_ms": 0.002,
+      "prepare_ms": 81.35
+    },
+    {
+      "test": "ok",
+      "after_c": 78,
+      "ttft": 0.7966702999547124,
+      "total": 0.9335479000001214,
+      "cache_n": 0,
+      "prompt_ms": 694.486,
+      "prompt_n": 82,
+      "lock_ms": 0.003,
+      "prepare_ms": 31.67
+    },
+    {
+      "test": "box",
+      "after_c": 77,
+      "ttft": 1.1131698000244796,
+      "total": 1.2666656000074,
+      "cache_n": 0,
+      "prompt_ms": 1051.209,
+      "prompt_n": 152,
+      "lock_ms": 0.002,
+      "prepare_ms": 30.29
+    },
+    {
+      "test": "math",
+      "after_c": 70,
+      "ttft": 0.9937942999531515,
+      "total": 1.069998899998609,
+      "cache_n": 0,
+      "prompt_ms": 890.989,
+      "prompt_n": 89,
+      "lock_ms": 0.001,
+      "prepare_ms": 37.28
+    },
+    {
+      "test": "gen",
+      "after_c": 87,
+      "ttft": 0.9336250000051223,
+      "total": 2.0210239000152797,
+      "cache_n": 0,
+      "prompt_ms": 861.095,
+      "prompt_n": 95,
+      "lock_ms": 0.001,
+      "prepare_ms": 31.45
+    },
+    {
+      "test": "mayak",
+      "after_c": 85,
+      "ttft": 1.1879054000019096,
+      "total": 1.346091300016269,
+      "cache_n": 0,
+      "prompt_ms": 945.39,
+      "prompt_n": 136,
+      "lock_ms": 0.002,
+      "prepare_ms": 161.64
+    },
+    {
+      "test": "ok",
+      "after_c": 77,
+      "ttft": 1.002670100016985,
+      "total": 1.1431922999909148,
+      "cache_n": 0,
+      "prompt_ms": 890.39,
+      "prompt_n": 82,
+      "lock_ms": 0.002,
+      "prepare_ms": 31.17
+    },
+    {
+      "test": "box",
+      "after_c": 81,
+      "ttft": 1.1248974000336602,
+      "total": 1.2678070000256412,
+      "cache_n": 0,
+      "prompt_ms": 972.219,
+      "prompt_n": 152,
+      "lock_ms": 0.001,
+      "prepare_ms": 54.76
+    },
+    {
+      "test": "math",
+      "after_c": 69,
+      "ttft": 0.9405328999855556,
+      "total": 1.0339721000054851,
+      "cache_n": 0,
+      "prompt_ms": 833.11,
+      "prompt_n": 89,
+      "lock_ms": 0.001,
+      "prepare_ms": 17.22
+    },
+    {
+      "test": "gen",
+      "after_c": 88,
+      "ttft": 0.8787187000270933,
+      "total": 1.931734099984169,
+      "cache_n": 0,
+      "prompt_ms": 837.064,
+      "prompt_n": 95,
+      "lock_ms": 0.001,
+      "prepare_ms": 23.03
+    },
+    {
+      "test": "mayak",
+      "after_c": 86,
+      "ttft": 1.2490799000370316,
+      "total": 1.4529039000044577,
+      "cache_n": 0,
+      "prompt_ms": 955.759,
+      "prompt_n": 136,
+      "lock_ms": 0.002,
+      "prepare_ms": 162.07
+    },
+    {
+      "test": "ok",
+      "after_c": 78,
+      "ttft": 0.8942813000176102,
+      "total": 1.0318319000070915,
+      "cache_n": 0,
+      "prompt_ms": 762.584,
+      "prompt_n": 82,
+      "lock_ms": 0.002,
+      "prepare_ms": 17.16
+    },
+    {
+      "test": "box",
+      "after_c": 81,
+      "ttft": 1.0890718000009656,
+      "total": 1.2308238000259735,
+      "cache_n": 0,
+      "prompt_ms": 1043.851,
+      "prompt_n": 152,
+      "lock_ms": 0.001,
+      "prepare_ms": 35.42
+    },
+    {
+      "test": "math",
+      "after_c": 72,
+      "ttft": 0.9271853999816813,
+      "total": 1.0012552000116557,
+      "cache_n": 0,
+      "prompt_ms": 830.089,
+      "prompt_n": 89,
+      "lock_ms": 0.001,
+      "prepare_ms": 38.59
+    },
+    {
+      "test": "gen",
+      "after_c": 88,
+      "ttft": 0.9516883000032976,
+      "total": 2.0111991000012495,
+      "cache_n": 0,
+      "prompt_ms": 846.909,
+      "prompt_n": 95,
+      "lock_ms": 0.002,
+      "prepare_ms": 31.2
+    }
+  ],
+  "ttft_s": {
+    "mayak": {
+      "n": 3,
+      "median": 1.2491,
+      "p95": 1.6975
+    },
+    "ok": {
+      "n": 3,
+      "median": 0.8943,
+      "p95": 1.0027
+    },
+    "box": {
+      "n": 3,
+      "median": 1.1132,
+      "p95": 1.1249
+    },
+    "math": {
+      "n": 3,
+      "median": 0.9405,
+      "p95": 0.9938
+    },
+    "gen": {
+      "n": 3,
+      "median": 0.9336,
+      "p95": 0.9517
+    }
+  }
+}
