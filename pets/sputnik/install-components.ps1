@@ -26,8 +26,8 @@ $unpack = Join-Path $Cache ([Guid]::NewGuid().ToString())
 Expand-Archive -LiteralPath $wheel -DestinationPath $unpack
 Get-ChildItem -LiteralPath "$unpack\vosk" -Filter "*.dll" | Copy-Item -Destination $voice -Force
 Expand-Archive -LiteralPath $ru -DestinationPath $voice -Force
-& $Python -m pip install --only-binary=:all: pywin32==312
-if ($LASTEXITCODE) {throw "pywin32 installation failed"}
+& $Python -m pip install --only-binary=:all: pywin32==312 pywinauto==0.6.9
+if ($LASTEXITCODE) {throw "Windows automation dependency installation failed"}
 & $Python -m pip install --only-binary=:all: --upgrade --target "$Target\connectors" google-auth-oauthlib==1.6.0
 if ($LASTEXITCODE) {throw "Google connector installation failed"}
 Write-Output "Use SPUTNIK_PYTHON to select a different absolute Python path at run time."

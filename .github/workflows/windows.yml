@@ -23,3 +23,21 @@ jobs:
       - run: ./tools/build-widget.ps1
       - run: python -B -X utf8 tools/smoke.py
       - run: ./tools/package.ps1
+  sputnik:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Extract standalone autopilot files
+        run: git apply --include=src/lib/missions.ts --include=tests/missions.test.mjs --include=src-tauri/src/research.py --include=src-tauri/src/desktop.py pets/sputnik/sputnik.patch
+      - run: node --test tests/missions.test.mjs
+      - run: python -B -X utf8 pets/sputnik/check_agent.py
