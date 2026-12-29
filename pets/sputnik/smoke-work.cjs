@@ -27,9 +27,11 @@ const {chromium}=require("playwright"), fs=require("fs"),path=require("path"),as
    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:"pet"},currentWebview:{label:"pet"}},transformCallback:()=>0,unregisterCallback:()=>{},convertFileSrc:path=>path,invoke:async (cmd,args)=>{if(cmd==="send_llm_chat"){window.calls=(window.calls||0)+1;window.payload=args.request;await new Promise(r=>setTimeout(r,700)); if(window.failure)throw Error("offline");return {content:"Посчитай 127 × 34 и сохрани в Excel\nПодготовь в Word план встречи"}}
      if(cmd==="companion"){window.last=args;
+       if(args.action==="pick-file")return JSON.stringify({name:args.value==="office"?"План.docx":"Тест.png",token:"fixture"});
        if(args.action==="windows")return JSON.stringify([{pid:12,hwnd:32,mini:false,name:"План проекта"}]);
        if(args.action==="workspace"){
          const data=JSON.parse(args.value);
+         if(data.action==="vision")return "Красный круг слева, синий квадрат справа.";
          if(data.action==="ocr")return "Проект готов";
          if(data.action==="controls")return JSON.stringify([{kind:"Button",name:"Обновить",runtime:[1,2],id:"update"}]);
          if(data.action==="activate"){window.clicked=true;return "Нажатие передано"}
@@ -68,13 +70,27 @@ await click("Элементы");await page.getByText("Обновить",{exact:t
 assert.ok(!await page.evaluate(()=>window.clicked));
 await click("Подтвердить нажатие");await page.getByText("Нажатие передано").waitFor();
 assert.equal(await page.evaluate(()=>window.clicked),true);
+await click("Элементы");
+await page.getByLabel("Один клик в этом окне").check();
+await page.getByText("Обновить",{exact:true}).click();
+await page.getByText("Нажатие передано").waitFor();
+await page.locator(".vision-block summary").click();
+await click("Выбрать картинку");
+await page.getByText("Красный круг слева, синий квадрат справа.").waitFor();
+await shot("sp-vision");
 await click("Office");
-await page.getByLabel("Документ Office").setInputFiles({name:"План.docx",mimeType:"application/octet-stream",buffer:Buffer.from("test")});
+await click("Документ Office");
+await page.getByLabel("Операция Office").waitFor();
 await page.getByLabel("Найти текст").fill("май");await page.getByLabel("Новый текст").fill("июнь");
 await click("Проверить замены");await page.getByText("Совпадений · 1").waitFor();
 await shot("sp-office");await click("Сохранить копию");await page.getByText("Открыть копию").waitFor();
 await click("Сайты");await page.getByLabel("Адрес сайта").fill("https://example.org/");
 await click("Открыть в отдельном Edge");await page.getByText("Войдите на сайте",{exact:true}).waitFor();
+await click("Google");
+await click("Gmail");
+assert.equal(await page.evaluate(()=>JSON.parse(window.last.value).address),"https://mail.google.com/");
+await click("Календарь");
+assert.equal(await page.evaluate(()=>JSON.parse(window.last.value).address),"https://calendar.google.com/");
 await click("Автопилот");
 await page.getByLabel("Поручение").fill("Посчитай произведение и подготовь отчёт");
 await click("План Qwen");await page.getByText("Вернуть цель").waitFor();

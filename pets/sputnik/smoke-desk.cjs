@@ -26,6 +26,7 @@ const {chromium}=require("playwright"), fs=require("fs"),path=require("path"),as
    window.pt={x:900,y:900};
    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:"pet"},currentWebview:{label:"pet"}},transformCallback:()=>0,unregisterCallback:()=>{},convertFileSrc:path=>path,invoke:async (cmd,args)=>{if(cmd==="send_llm_chat"){window.calls=(window.calls||0)+1;window.payload=args.request;await new Promise(r=>setTimeout(r,700)); if(window.failure)throw Error("offline");return {content:"План готов"}}
+     if(cmd==="companion" && args.action==="wake"){window.wake=Number(args.value);return "OK"}
      if(cmd==="list_pet_packages")return [pkg];
      if(cmd==="get_cursor_position")return window.pt;
      if(cmd==="get_pet_window_frame")return {x:0,y:0,width:125,height:135};
@@ -47,6 +48,7 @@ await click("Открыть чат"); await shot('desk');
 await send("Запомни, что люблю пешие прогулки");
 await send("Задача купить кофе");
 await send("Напомни через 4 секунды выйти");
+await page.waitForFunction(()=>window.wake>Date.now());
 await click("Свернуть");
 await page.locator('.pet-chat-toggle.alert').waitFor({timeout:9200});
 await click("Открыть чат");await shot('desk-due');
