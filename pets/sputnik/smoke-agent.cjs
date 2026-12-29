@@ -48,7 +48,11 @@ const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('pet.desk.v1')
 await page.goto("http://pet.local/");
 await stage.waitFor();await pause(380);
 await click("Открыть чат");
-await click("Сервисы");await click("Автопилот");await click("Исследование");
+await click("Сервисы");await click("Автопилот");await click("JS-сайт");
+assert.ok((await page.locator(".pilot textarea").inputValue()).includes("с JavaScript"));
+await page.getByText(/Edge · JavaScript/).waitFor();
+await shot("sp-browser");
+await click("Исследование");
 await shot("sp-autopilot");
 await click("Запустить в фоне");
 await page.getByText("План готов [1]",{exact:true}).waitFor();

@@ -30,4 +30,6 @@ Expand-Archive -LiteralPath $ru -DestinationPath $voice -Force
 if ($LASTEXITCODE) {throw "Windows automation dependency installation failed"}
 & $Python -m pip install --only-binary=:all: --upgrade --target "$Target\connectors" google-auth-oauthlib==1.6.0
 if ($LASTEXITCODE) {throw "Google connector installation failed"}
+& $Python -m pip install --only-binary=:all: --upgrade --target "$Target\web-engine" playwright==1.66.1
+if ($LASTEXITCODE) {throw "Edge reader installation failed"}
 Write-Output "Use SPUTNIK_PYTHON to select a different absolute Python path at run time."

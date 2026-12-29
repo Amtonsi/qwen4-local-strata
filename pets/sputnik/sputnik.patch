@@ -241,10 +241,10 @@ index 0000000..11cec0d
 +}
 diff --git a/src-tauri/src/desktop.py b/src-tauri/src/desktop.py
 new file mode 100644
-index 0000000..7902529
+index 0000000..48d9f4b
 --- /dev/null
 +++ b/src-tauri/src/desktop.py
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,214 @@
 +"""Small Windows action set. Titles, filenames and application arguments are never code."""
 +from pathlib import Path
 +import json
@@ -393,9 +393,56 @@ index 0000000..7902529
 +    return path.name
 +
 +
++def tabs(data):
++    import win32gui as gui
++    import win32process
++    from pywinauto import Desktop
++    target=data["window"]
++    hwnd=int(target["hwnd"])
++    def valid():
++        if (not gui.IsWindow(hwnd) or not gui.IsWindowVisible(hwnd) or gui.IsIconic(hwnd)
++                or win32process.GetWindowThreadProcessId(hwnd)[1]!=target["pid"]
++                or gui.GetWindowText(hwnd).strip()[:100]!=target["name"]):
++            raise ValueError("Окно свёрнуто или изменилось. Восстановите его и уточните название.")
++    valid()
++    window=Desktop(backend="uia").window(handle=hwnd).wrapper_object()
++    available=[]
++    for item in window.descendants(control_type="TabItem",depth=10):
++        try:
++            label=item.window_text().strip()
++            if not label or not item.is_enabled() or not item.is_visible() or len(label)>200:continue
++            current=item.parent()
++            for _ in range(11):
++                if current.element_info.control_type in ("Document","Password","Edit"):break
++                if current.handle==hwnd:
++                    available.append((label,item.iface_selection_item))
++                    break
++                current=current.parent()
++        except Exception:continue
++        if len(available)>=80:raise ValueError("Слишком много вкладок в окне.")
++    valid()
++    if not available:raise ValueError("Windows не предоставила доступных вкладок для этого окна.")
++    name=data.get("tab")
++    if name is None:
++        return "\n".join(("● " if item.CurrentIsSelected else "○ ")+label for label,item in available)
++    if not isinstance(name,str) or not name.strip():raise ValueError("Укажите имя вкладки.")
++    matches=[pair for pair in available if pair[0].casefold()==name.strip().casefold()]
++    if len(matches)!=1:raise ValueError("Нужно точное уникальное название. Запросите список вкладок окна.")
++    label,item=matches[0]
++    valid()
++    if not item.CurrentIsSelected:item.Select()
++    for _ in range(12):
++        if (gui.IsWindow(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1]==target["pid"]
++                and item.CurrentIsSelected):
++            return "Выбрана вкладка «"+label+"»."
++        time.sleep(.1)
++    raise ValueError("Приложение не подтвердило выбор вкладки.")
++
++
 +def main(args):
 +    action=args["action"]
 +    root=Path(os.environ["LOCALAPPDATA"])/"top.nether.pet"/"Reports"
++    if action=="tabs":return tabs(args)
 +    if action=="calculate":return calculate(args["expression"])
 +    if action=="save":return report(args,root)
 +    if action=="open":
@@ -544,10 +591,10 @@ index 3c13852..8e66b5a 100644
      let mut tray_builder = TrayIconBuilder::with_id("desktop-pet-tray")
 diff --git a/src-tauri/src/research.py b/src-tauri/src/research.py
 new file mode 100644
-index 0000000..9941d61
+index 0000000..00f3028
 --- /dev/null
 +++ b/src-tauri/src/research.py
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,330 @@
 +"""Public, read-only research. No cookies, scripts, form submissions or model-supplied actions."""
 +import concurrent.futures
 +import http.client
@@ -597,11 +644,12 @@ index 0000000..9941d61
 +    return sorted(addresses,key=lambda ip: ":" in ip)[0]
 +
 +
-+def fetch(url, api=False):
++def fetch(url, api=False, asset_host=None, document=False):
 +    end=time.monotonic()+13
 +    for _ in range(4):
 +        url=safe_url(url)
 +        parts=urlsplit(url)
++        if asset_host and parts.hostname!=asset_host:raise ValueError('Другой домен')
 +        ip=resolve(parts.hostname)
 +        # Connect to the validated IP; certificate and SNI still use the original hostname.
 +        conn=http.client.HTTPSConnection(parts.hostname,timeout=7,context=ssl.create_default_context())
@@ -614,7 +662,7 @@ index 0000000..9941d61
 +                url=urljoin(url,r.getheader("Location",""))
 +                continue
 +            typ=r.headers.get_content_type()
-+            if r.status!=200 or (not api and typ not in ("text/html","application/xhtml+xml","text/plain")):
++            if r.status!=200 or (not api and not asset_host and typ not in ("text/html","application/xhtml+xml","text/plain")):
 +                raise ValueError("Нет доступного текста")
 +            data=bytearray()
 +            while len(data)<LIMIT:
@@ -622,9 +670,14 @@ index 0000000..9941d61
 +                chunk=r.read1(min(32768,LIMIT-len(data)))
 +                if not chunk:break
 +                data.extend(chunk)
++            if asset_host:return url,typ,bytes(data)
 +            charset=r.headers.get_content_charset() or "utf-8"
 +            if charset.lower() not in ("utf-8","utf8","windows-1251","cp1251","iso-8859-1","us-ascii"):charset="utf-8"
-+            return url,bytes(data).decode(charset,"replace")
++            decoded=bytes(data).decode(charset,"replace")
++            if document:
++                if typ!="text/html":raise ValueError("Для Edge нужна HTML-страница")
++                return url,decoded,r.getheader("Content-Security-Policy","")
++            return url,decoded
 +        finally:
 +            conn.close()
 +    raise ValueError("Слишком много перенаправлений")
@@ -674,7 +727,10 @@ index 0000000..9941d61
 +
 +
 +def page(url,query):
-+    final,body=fetch(url)
++    return extract(*fetch(url),query)
++
++
++def extract(final,body,query):
 +    main=re.search(r"<main\b[^>]*>(.*?)(?:</main>|$)",body,flags=re.I|re.S)
 +    title=re.search(r"<title>[^<]*</title>",body,re.I)
 +    if main and len(main[1])>700:
@@ -704,6 +760,104 @@ index 0000000..9941d61
 +        candidates[other]=max(candidates.get(other,0),score(label+" "+path)*10+min(len(label.strip()),60)/20)
 +    return {"title":clean(reader.title)[:160] or urlsplit(final).hostname,"url":final,
 +            "text":extract,"links":sorted(candidates,key=candidates.get,reverse=True)[:8]}
++
++
++def render(browser,url,deadline):
++    """Load one page. Edge sees only responses supplied by the validated HTTPS reader."""
++    final,initial,policy=fetch(url,document=True)
++    host=urlsplit(final).hostname
++    budget=[24,6_000_000]
++    context=browser.new_context(accept_downloads=False,service_workers="block",permissions=[],
++                                locale="ru-RU",java_script_enabled=True)
++    try:
++        tab=context.new_page()
++        def intercept(route):
++            req=route.request
++            try:
++                link=safe_url(req.url)
++                if req.method!="GET" or urlsplit(link).hostname!=host or time.monotonic()>=deadline:
++                    return route.abort()
++                if req.resource_type=="document":
++                    if link!=final or req.frame!=tab.main_frame or budget[0]!=24:return route.abort()
++                    budget[0]-=1
++                    return route.fulfill(status=200,content_type="text/html; charset=utf-8",body=initial,headers={
++                        "Content-Security-Policy":"default-src 'none'; script-src 'self' 'unsafe-inline'; connect-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'" + (", "+policy if policy else ""),
++                        "Referrer-Policy":"no-referrer"})
++                if req.resource_type not in {"script","xhr","fetch","stylesheet"} or budget[0]<=0:
++                    return route.abort()
++                budget[0]-=1
++                _,typ,data=fetch(link,asset_host=host)
++                if req.resource_type=="script" and typ not in ("text/javascript","application/javascript","application/x-javascript"):
++                    return route.abort()
++                budget[1]-=len(data)
++                if budget[1]<0:return route.abort()
++                return route.fulfill(status=200,content_type=typ,body=data)
++            except Exception:
++                try:route.abort()
++                except Exception:pass
++        context.route("**/*",intercept)
++        tab.set_default_timeout(3500)
++        tab.goto(final,wait_until="domcontentloaded",timeout=11000)
++        try:tab.wait_for_load_state("networkidle",timeout=2200)
++        except Exception:pass
++        tab.wait_for_timeout(450)
++        snapshot=tab.evaluate("""() => {
++          const el=document.querySelector("main,[role=main]") || document.body;
++          const links=Array.from(el.querySelectorAll('a[href]')).slice(0,180)
++            .map(a=>[a.href.slice(0,2048),a.innerText.slice(0,140)]);
++          return [document.title.slice(0,160),el.innerText.slice(0,110000),links];
++        }""")
++        return final,snapshot
++    finally:
++        context.close()
++
++
++def dynamic(query,urls):
++    if not isinstance(urls,list) or len(urls)!=1 or not 0<len(query)<=700:
++        raise ValueError("Для чтения с JavaScript нужна одна прямая HTTPS-ссылка.")
++    start=safe_url(urls[0])
++    from pathlib import Path
++    from html import escape
++    if len(sys.argv)>1 and Path(sys.argv[1]).is_absolute():
++        sys.path.insert(0,str(Path(sys.argv[1])/"web-engine"))
++    try:
++        from playwright.sync_api import sync_playwright
++    except ImportError:
++        raise ValueError("Установите модуль Playwright через install-components.ps1.")
++    deadline=time.monotonic()+28
++    pages=[]
++    with sync_playwright() as pw:
++        try:
++            browser=pw.chromium.launch(channel="msedge",headless=True,chromium_sandbox=True,
++                args=["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND",
++                      "--proxy-server=http://127.0.0.1:9","--proxy-bypass-list=<-loopback>",
++                      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
++        except Exception as exc:
++            raise ValueError("Не удалось запустить изолированный Microsoft Edge.") from exc
++        try:
++            queue=[start]
++            for url in queue:
++                if time.monotonic()>=deadline:break
++                try:
++                    final,(title,visible,links)=render(browser,url,deadline)
++                    html="<title>"+escape(title)+"</title>"
++                    html+="".join("<p>"+escape(x)+"</p>" for x in visible.splitlines() if x.strip())
++                    html+="".join('<a href="'+escape(h)+'">'+escape(t)+"</a>" for h,t in links)
++                    info=extract(final,html,query)
++                except Exception as exc:
++                    if not pages:raise ValueError("Edge не получил читаемый текст. Проверьте ссылку или выберите обычное исследование.") from exc
++                    continue
++                if any(p["url"]==final or p["text"]==info["text"] for p in pages):continue
++                related=info.pop("links")
++                if not pages:
++                    for ref in related:
++                        if urlsplit(ref).path not in ("","/") and ref not in queue:queue.append(ref)
++                        if len(queue)==4:break
++                info["rendered"]=True
++                pages.append(info)
++        finally:
++            browser.close()
++    return pages
 +
 +
 +def search(q,provider):
@@ -766,7 +920,7 @@ index 0000000..9941d61
 +if __name__=="__main__":
 +    try:
 +        args=json.load(sys.stdin)
-+        result=gather(args["query"],args["urls"])
++        result=(dynamic if args.get("javascript") is True else gather)(args["query"],args["urls"])
 +        if not result:raise ValueError("Не удалось прочитать страницы. Укажите прямую HTTPS-ссылку на статью.")
 +        print(json.dumps({"value":result}))
 +    except Exception as exc:
@@ -1165,10 +1319,10 @@ index 0000000..3d314c2
 +}
 diff --git a/src/components/Autopilot.tsx b/src/components/Autopilot.tsx
 new file mode 100644
-index 0000000..e650ad7
+index 0000000..e749c0d
 --- /dev/null
 +++ b/src/components/Autopilot.tsx
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,57 @@
 +import {useState} from "react";
 +import {ArrowUpRight, CircleAlert, Check, FileText, Globe2, Loader2, Play, Square, Waypoints} from "lucide-react";
 +import type {Desk} from "../lib/useDesk";
@@ -1179,6 +1333,7 @@ index 0000000..e650ad7
 +
 +const examples=[
 +  ["Исследование","Исследуй возможности asyncio на https://docs.python.org/3/library/asyncio.html и сохрани отчёт в Word"],
++  ["JS-сайт","Исследуй с JavaScript сайт https://quotes.toscrape.com/js/"],
 +  ["Расчёт","Посчитай 127 × 34 в калькуляторе и сохрани результат в Excel"],
 +  ["Документ","Подготовь в Word повестку встречи по запуску проекта"],
 +] as const;
@@ -1187,22 +1342,23 @@ index 0000000..e650ad7
 +  const [error,warn]=useState("");
 +  const mission=parseMission(input);
 +  const search=mission?.mode==="research";
-+  const valid=mission && mission.subject && (!search || (mission.urls.length<=4 && mission.urls.every(u=>u.startsWith("https://")) && mission.subject.length<=700));
++  const valid=mission && mission.subject && (!search || ((!mission.javascript || mission.urls.length===1) && mission.urls.length<=4 && mission.urls.every(u=>u.startsWith("https://")) && mission.subject.length<=700));
 +  return <div className="pilot">
 +    <h3><Waypoints size={18}/> Автопилот</h3>
 +    <div className="pilot-presets">{examples.map(([key,text])=><button key={key} onClick={()=>{warn("");set(text)}}>{key}</button>)}</div>
 +    <textarea aria-label="Поручение" placeholder="Исследуй тему или ссылку и сохрани выводы в Word…" rows={3} maxLength={1000}
 +      value={input} onChange={e=>{warn("");set(e.target.value)}}/>
 +    {valid && mission ? <div className="pilot-preview">
-+      {search?<><Globe2 size={14}/> {mission.urls.length?"Прочитать сайты и связанные страницы":"Найти публичные страницы по теме"} → сводка Qwen</>:
-+       mission.mode==="calculate"?"Калькулятор → сверка результата":mission.mode==="windows"?"Управление окнами → проверка состояния":mission.mode==="launch"?"Запуск выбранных программ":"Qwen → подготовка текста"}
++      {search?<><Globe2 size={14}/> {mission.javascript?"Edge · JavaScript в отдельном сеансе":mission.urls.length?"Прочитать сайты и связанные страницы":"Найти публичные страницы по теме"} → сводка Qwen</>:
++       mission.mode==="calculate"?"Калькулятор → сверка результата":mission.mode==="tabs"?(mission.tab?"Выбор вкладки → проверка Windows":"Просмотр названий вкладок"):mission.mode==="windows"?"Управление окнами → проверка состояния":mission.mode==="launch"?"Запуск выбранных программ":"Qwen → подготовка текста"}
 +      {mission.formats.map(f=><span key={f}> → {fileNames[f]}</span>)}
 +      {mission.show && mission.formats.length>0?" → открыть":""}
-+    </div> : input && <small>Выберите пример и укажите тему или до четырёх ссылок HTTPS.</small>}
++    </div> : input && <small>Укажите тему или до четырёх HTTPS-ссылок. Для JS-сайта нужна одна ссылка.</small>}
 +    <button className="pilot-start" disabled={!d.local || !valid} onClick={()=>{if(mission && !d.queue(mission))warn("Освободите место в делах.")}}><Play size={14}/> Запустить в фоне</button>
 +    {error && <small>{error}</small>}
 +    {!d.local && <small>Выберите локальную Qwen.</small>}
-+    <small>Пример управления окнами — «Сверни окно Калькулятор». Без ссылки тема поиска уходит в интернет. Ссылки открываются без авторизации. Новые отчёты сохраняются на ноутбуке.</small>
++    <details><summary>Как управлять окнами</summary><small>Покажи вкладки окна Блокнот<br/>Выбери вкладку «План» в окне Блокнот<br/>Сверни окно Калькулятор</small></details>
++    <small>Без ссылки тема уйдёт в поиск. Вход на сайты отключён. Файлы остаются на ноутбуке.</small>
 +  </div>;
 +}
 +
@@ -1217,7 +1373,7 @@ index 0000000..e650ad7
 +    {!!e.sources?.length && <details>
 +      <summary>Источники и выдержки · {e.sources.length}</summary>
 +      {e.sources.map((p,i)=><section key={p.url}>
-+        <button title={p.url} onClick={()=>open("source",p.url)}>[{i+1}] {p.title}<ArrowUpRight size={14}/></button>
++        <button title={p.url} onClick={()=>open("source",p.url)}>[{i+1}] {p.rendered?"JS · ":""}{p.title}<ArrowUpRight size={14}/></button>
 +        <small>{p.url}</small><p>{p.text}</p>
 +      </section>)}
 +    </details>}
@@ -2261,11 +2417,11 @@ index 0000000..0ff8895
 +}
 diff --git a/src/components/autopilot.css b/src/components/autopilot.css
 new file mode 100644
-index 0000000..f500b77
+index 0000000..5c26c71
 --- /dev/null
 +++ b/src/components/autopilot.css
-@@ -0,0 +1,18 @@
-+.pilot {display:grid;gap:10px}
+@@ -0,0 +1,22 @@
++.pilot {display:grid;gap:8px}
 +.pilot h3 {display:flex;gap:8px;margin:0;font-size:16px;align-items:center}
 +.pilot h3 svg, .pilot-trace svg, .pilot-preview svg {color:#efc393;vertical-align:middle}
 +.pilot-presets {display:flex;gap:4px}
@@ -2283,6 +2439,10 @@ index 0000000..f500b77
 +.desk-tools .tool-menu button {padding:7px 3px;white-space:nowrap;font-size:12px}
 +.desk .desk-tools .tool-menu>button {flex:1}
 +.desk-tools .tool-menu>button:first-child {flex:1.2}
++
++.pilot summary{cursor:pointer;font-size:12px;color:#efc393}
++.pilot details[open] small{display:block;line-height:1.6;margin-top:5px}
++.desk .pilot-presets button{padding:6px 5px;flex:auto;white-space:nowrap}
 diff --git a/src/desk.css b/src/desk.css
 new file mode 100644
 index 0000000..502f7b0
@@ -2478,15 +2638,16 @@ index 0000000..cff3c33
 +}
 diff --git a/src/lib/missions.ts b/src/lib/missions.ts
 new file mode 100644
-index 0000000..36a1137
+index 0000000..619a446
 --- /dev/null
 +++ b/src/lib/missions.ts
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,187 @@
 +// Only the explicitly submitted instruction selects tools. Page and model text are data.
 +export type Output = "docx"|"xlsx"|"txt";
-+export type Source = {url:string; title:string; text:string};
++export type Source = {rendered?:boolean;url:string; title:string; text:string};
 +export type Mission = {
-+  mode:"research"|"calculate"|"write"|"launch"|"windows";
++  mode:"research"|"calculate"|"write"|"launch"|"windows"|"tabs";
++  javascript?:boolean; windowName?:string; tab?:string;
 +  windows?:{name:string;mini:boolean}[];
 +  subject:string; urls:string[]; formats:Output[]; apps:string[]; show:boolean;
 +};
@@ -2516,16 +2677,27 @@ index 0000000..36a1137
 +    }
 +    return {...base,mode:"windows",windows,formats:[],show:false};
 +  }
++  const listing=/^(?:покажи|перечисли)\s+вкладки\s+(?:окна|в окне)\s+(.+)$/iu.exec(s);
++  const selecting=/^(?:выбери|открой|переключи на)\s+вкладку\s+(.+?)\s+в окне\s+(.+)$/iu.exec(s);
++  if(listing || selecting){
++    const unquote=(t:string)=>t.trim().replace(/^[«"]|[»"]$/gu,"").trim();
++    const name=unquote(listing?.[1]??selecting![2]);
++    const tab=selecting?unquote(selecting[1]):undefined;
++    if(!name || name.length>100 || (selecting && (!tab || tab.length>200)))return null;
++    return {...base,mode:"tabs",windowName:name,tab,formats:[],show:false};
++  }
 +  const math=s.match(calc);
 +  if(math && !/[+*/×÷хx-]\s*\d/iu.test(s.slice(math[0].length)))
 +    return {...base,mode:"calculate",subject:math[1].replace(/[хx]/iu,"*")};
 +  if(research.test(s)){
 +    const urls=(s.match(/https?:\/\/[^\s<>«»"]+/giu)||[]).map(url=>url.replace(/[.,;!?]+$/,""));
-+    const subject=withoutUrls.replace(research,"").replace(/^(?:сайт(?:ы|а)?|страниц[уы]|по теме)\s*/iu,"")
++    const js=/^с\s+(?:javascript|js)\s+/iu;
++    const javascript=js.test(s.replace(research,""));
++    const subject=withoutUrls.replace(research,"").replace(js,"").replace(/^(?:сайт(?:ы|а)?|страниц[уы]|по теме)\s*/iu,"")
 +      .replace(/(?:^|[,;]?\s+)(?:и\s+)?(?:сохрани|запиши|оформи|подготовь|экспортируй|открой файл|сделай отч[её]т|выгрузи|покажи результат).*$/iu,"")
 +      .replace(/\s+/g," ").trim();
 +    const topic=urls.length?subject.replace(/\s+(?:на|на сайте|по адресу|по ссылке|и)$/iu,""):subject;
-+    return {...base,mode:"research",subject:topic || (urls.length?"Основные факты и выводы":""),urls};
++    return {...base,mode:"research",javascript,subject:topic || (urls.length?"Основные факты и выводы":""),urls};
 +  }
 +  if(writing.test(s) && base.formats.length) return {...base,mode:"write"};
 +  if(/^(открой|запусти)\s+/iu.test(s)){
@@ -2557,6 +2729,20 @@ index 0000000..36a1137
 +    check();
 +  };
 +  check();
++  if(m.mode==="tabs"){
++    const name=m.windowName?.trim().toLowerCase();
++    if(!name)throw Error("Укажите заголовок окна.");
++    step("Ищу окно · "+m.windowName);
++    const list:{hwnd:number;pid:number;name:string;mini:boolean}[]=JSON.parse(await io.call("windows"));
++    const exact=list.filter(w=>w.name.toLowerCase()===name);
++    const choices=exact.length?exact:list.filter(w=>w.name.toLowerCase().includes(name));
++    if(choices.length!==1)throw Error("Не удалось выбрать одно окно. Уточните его заголовок.");
++    if(choices[0].mini)throw Error("Сначала восстановите свёрнутое окно.");
++    step(m.tab?"Выбираю вкладку · "+m.tab:"Читаю названия доступных вкладок");
++    const answer=await io.call("desktop",JSON.stringify({action:"tabs",window:choices[0],tab:m.tab}));
++    step(m.tab?"Выбор подтверждён Windows":"Список получен");
++    return answer;
++  }
 +  if(m.mode==="windows"){
 +    type WindowInfo={name:string;pid:number;hwnd:number;mini:boolean};
 +    const list=async():Promise<WindowInfo[]>=>JSON.parse(await io.call("windows"));
@@ -2606,8 +2792,9 @@ index 0000000..36a1137
 +    if(!m.urls.length && /(?:\w+:\/\/|[a-z]:\\|\\\\|[\w.+-]+@[\w.-]+\.|(?:token|password|api_key)=)/iu.test(m.subject))
 +      throw Error("Не отправляю локальный путь, адрес почты или служебные параметры в поиск. Укажите публичную тему.");
 +    if(!m.subject || m.subject.length>700 || m.urls.length>4)throw Error("Укажите тему до 700 символов или до четырёх HTTPS-ссылок.");
-+    step(m.urls.length?"Читаю страницы и связанные материалы":"Ищу публичные источники");
-+    sources=JSON.parse(await io.call("research",JSON.stringify({query:m.subject,urls:m.urls})));
++    if(m.javascript && m.urls.length!==1)throw Error("Для JavaScript нужна одна прямая HTTPS-ссылка.");
++    step(m.javascript?"Открываю сайт в отдельном сеансе Edge":m.urls.length?"Читаю страницы и связанные материалы":"Ищу публичные источники");
++    sources=JSON.parse(await io.call("research",JSON.stringify({query:m.subject,urls:m.urls,javascript:m.javascript})));
 +    if(!sources.length)throw Error("Нет доступных материалов");
 +    step("Прочитано страниц · "+sources.length);
 +    step("Сопоставляю факты в локальной Qwen");
@@ -3685,10 +3872,10 @@ index 0000000..a20d1f9
 +.desk .desk-tools>div>button:only-child {width:100%;background:#30323a}
 diff --git a/tests/missions.test.mjs b/tests/missions.test.mjs
 new file mode 100644
-index 0000000..67c5e53
+index 0000000..5671f5d
 --- /dev/null
 +++ b/tests/missions.test.mjs
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,110 @@
 +import test from "node:test";
 +import assert from "node:assert/strict";
 +import {parseMission,execute} from "../src/lib/missions.ts";
@@ -3766,6 +3953,38 @@ index 0000000..67c5e53
 +  assert.equal(calls[2][1].body,result);
 +  const draft=await execute(parseMission("Подготовь в Word повестку"),api([],"**План**"),()=>{},()=>false);
 +  assert.equal(draft,"План");
++});
++
++test("JavaScript requires an explicit instruction and exactly one URL",async()=>{
++  const calls=[];
++  const m=parseMission("Исследуй с JavaScript сайт "+url);
++  assert.equal(m.javascript,true);
++  assert.equal(m.subject,"Основные факты и выводы");
++  assert.equal(parseMission("Исследуй историю JavaScript").javascript,false);
++  await assert.rejects(execute(parseMission("Исследуй с JS тему"),api(calls),()=>{},()=>false),/одна прямая/);
++  await assert.rejects(execute({...m,urls:[url,url]},api(calls),()=>{},()=>false),/одна прямая/);
++  assert.equal(calls.length,0);
++  await execute(m,api(calls),()=>{},()=>false);
++  assert.equal(calls[0][1].javascript,true);
++  assert.equal(calls[0][0],"research");
++});
++test("tab commands stop before ambiguous or minimized targets",async()=>{
++  const a={name:"Editor A",pid:11,hwnd:12,mini:false};
++  const b={name:"Editor B",pid:23,hwnd:28,mini:true};
++  const writes=[];
++  const io={call:async(action,data)=>{
++    if(action==="windows")return JSON.stringify([a,b]);
++    assert.equal(action,"desktop");
++    writes.push(JSON.parse(data));
++    return "done";
++  }};
++  const run=text=>execute(parseMission(text),io,()=>{},()=>false);
++  await assert.rejects(run("Выбери вкладку Test в окне Editor"),/одно окно/);
++  await assert.rejects(run("Покажи вкладки окна Editor B"),/восстановите/);
++  assert.deepEqual(writes,[]);
++  await run("Покажи вкладки окна Editor A");
++  await run("Выбери вкладку «Данные» в окне Editor A");
++  assert.deepEqual(writes,[{action:"tabs",window:a},{action:"tabs",window:a,tab:"Данные"}]);
 +});
 diff --git a/tests/planner.test.mjs b/tests/planner.test.mjs
 new file mode 100644
