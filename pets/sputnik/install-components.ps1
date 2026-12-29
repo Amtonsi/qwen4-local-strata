@@ -32,4 +32,10 @@ if ($LASTEXITCODE) {throw "Windows automation dependency installation failed"}
 if ($LASTEXITCODE) {throw "Google connector installation failed"}
 & $Python -m pip install --only-binary=:all: --upgrade --target "$Target\web-engine" playwright==1.66.1
 if ($LASTEXITCODE) {throw "Edge reader installation failed"}
+$deskPackages = @("lxml==6.2.1", "Pillow==12.3.0", "winrt-runtime==4.2.1")
+foreach ($component in "Media.Ocr","Graphics.Imaging","Storage.Streams","Globalization","Foundation","Foundation.Collections") {
+    $deskPackages += "winrt-Windows.$component==4!10.0.28000.3231"
+}
+& $Python -m pip install --only-binary=:all: --upgrade --target "$Target\desk-engine" @deskPackages
+if ($LASTEXITCODE) {throw "Window reader and Office installation failed"}
 Write-Output "Use SPUTNIK_PYTHON to select a different absolute Python path at run time."

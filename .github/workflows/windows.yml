@@ -38,6 +38,8 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Extract standalone autopilot files
-        run: git apply --include=src/lib/missions.ts --include=tests/missions.test.mjs --include=src-tauri/src/research.py --include=src-tauri/src/desktop.py pets/sputnik/sputnik.patch
+        run: git apply --include=src/lib/missions.ts --include=tests/missions.test.mjs --include=src-tauri/src/research.py --include=src-tauri/src/desktop.py --include=src-tauri/src/workspace.py pets/sputnik/sputnik.patch
       - run: node --test tests/missions.test.mjs
       - run: python -B -X utf8 pets/sputnik/check_agent.py
+      - run: python -m pip install --only-binary=:all: lxml==6.2.1
+      - run: python -B -X utf8 pets/sputnik/check_workspace.py .
