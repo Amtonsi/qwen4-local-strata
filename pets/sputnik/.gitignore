@@ -1,0 +1,8 @@
+google.json
+*.dpapi
+client_secret*.json
+connections/
+connectors/
+voice/
+node_modules/
+output/
