@@ -53,4 +53,47 @@ if sys.platform=="win32":
                 text=run("dictate",base64.b64encode(f.readframes(f.getnframes())).decode())["value"]
                 print(text)
                 assert "десять минут" in text
-            print("Windows voice and Vosk OK")
+            runtime=root/"voice"/"tinyasr"
+            if not (runtime/"tinyasr.dll").is_file():
+                print("Windows voice and Vosk OK (TinyASR not installed)")
+                sys.exit(0)
+            sys.path.insert(0,str(runtime))
+            import av
+            import time
+
+            def correct(text):
+                return text.lower().replace("10 минут","десять минут").strip(" .!")=="напомни через десять минут сделать перерыв"
+
+            def recognize(path):
+                start=time.perf_counter()
+                proc=subprocess.run([sys.executable,"-E","-P","-X","utf8","-c",file.read_text("utf8"),str(root)],
+                    input=json.dumps(dict(action="audio",selected_path=str(path))).encode(),
+                    stdout=subprocess.PIPE,timeout=30,check=True)
+                result=json.loads(proc.stdout)
+                print(path.suffix, round(time.perf_counter()-start,3),result)
+                return result
+
+            assert "error" in run("audio",str(audio))  # no trusted selection
+            assert correct(recognize(audio)["value"])
+            for suffix,codec,rate in [("ogg","libopus",48000),("mp3","libmp3lame",44100),
+                                      ("m4a","aac",44100),("flac","flac",16000)]:
+                target=Path(td)/("Тест записи."+suffix)
+                with av.open(str(audio)) as src, av.open(str(target),"w") as dest:
+                    stream=dest.add_stream(codec,rate=rate)
+                    stream.cctx.layout="stereo"
+                    for frame in src.decode(audio=0):
+                        frame.pts=None
+                        dest.mux(stream.encode(frame))
+                    dest.mux(stream.encode(None))
+                assert correct(recognize(target)["value"])
+                if suffix=="ogg":
+                    for ext in (".oga",".opus"):
+                        copy=target.with_suffix(ext)
+                        copy.write_bytes(target.read_bytes())
+                        assert correct(recognize(copy)["value"])
+            assert not run("dictate",base64.b64encode(bytes(64000)).decode())["value"]
+            bad=Path(td)/"invalid.ogg"
+            bad.write_bytes(b"broken")
+            assert "error" in recognize(bad)
+            assert "error" in recognize(file)
+            print("Windows SAPI, TinyASR, silence, file validation and audio decoding OK")

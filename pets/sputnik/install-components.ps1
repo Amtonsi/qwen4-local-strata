@@ -38,4 +38,5 @@ foreach ($component in "Media.Ocr","Graphics.Imaging","Storage.Streams","Globali
 }
 & $Python -m pip install --only-binary=:all: --upgrade --target "$Target\desk-engine" @deskPackages
 if ($LASTEXITCODE) {throw "Window reader and Office installation failed"}
+& "$PSScriptRoot\install-tinyasr.ps1" -Target $Target -Python $Python -Cache $Cache
 Write-Output "Use SPUTNIK_PYTHON to select a different absolute Python path at run time."

@@ -104,10 +104,10 @@ index 227c931..e35164d 100644
   "http-body-util",
 diff --git a/src-tauri/src/companion.rs b/src-tauri/src/companion.rs
 new file mode 100644
-index 0000000..722525b
+index 0000000..cf390f9
 --- /dev/null
 +++ b/src-tauri/src/companion.rs
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,259 @@
 +use serde_json::{json, Value};
 +use std::io::Write;
 +#[cfg(windows)]
@@ -134,6 +134,7 @@ index 0000000..722525b
 +    use tauri_plugin_dialog::DialogExt;
 +    let dialog = window.dialog().file().set_parent(&window);
 +    let choice = match kind.as_str() {
++        "audio" => dialog.add_filter("Аудио", &["ogg", "oga", "opus", "mp3", "wav", "m4a", "flac"]),
 +        "office" => dialog.add_filter("Word / Excel", &["docx", "xlsx"]),
 +        "image" => dialog.add_filter("Изображения", &["png", "jpg", "jpeg", "webp", "bmp"]),
 +        _ => return Err("Неизвестный тип файла".into()),
@@ -161,6 +162,7 @@ index 0000000..722525b
 +    if !matches!(
 +        action.as_str(),
 +        "dictate"
++            | "audio"
 +            | "read"
 +            | "windows"
 +            | "window-toggle"
@@ -187,6 +189,16 @@ index 0000000..722525b
 +    #[cfg(windows)]
 +    cmd.creation_flags(0x08000000);
 +    let (script, payload) = match action.as_str() {
++        "audio" => {
++            let mut guard = PICKED.lock().map_err(|_| "Файл занят")?;
++            let (key, path) = guard.as_ref().ok_or("Выберите аудиофайл заново")?;
++            if key != &value {
++                return Err("Выберите аудиофайл заново".into());
++            }
++            let payload = json!({"action":"audio", "selected_path":path});
++            *guard = None;
++            (include_str!("voice.py"), payload)
++        }
 +        "research" | "desktop" | "workspace" => {
 +            let mut params: Value = serde_json::from_str(&value).map_err(|_| "Неверное задание")?;
 +            if action == "workspace" {
@@ -346,7 +358,7 @@ index 0000000..722525b
 +                .map_err(|e| e.to_string())?;
 +            Ok(String::new())
 +        }
-+        "workspace" | "desktop" | "research" | "dictate" | "read" | "windows" | "window-toggle"
++        "audio" | "workspace" | "desktop" | "research" | "dictate" | "read" | "windows" | "window-toggle"
 +        | "google" | "refresh" | "disconnect" | "setup" => {
 +            tauri::async_runtime::spawn_blocking(move || run_helper(action, value))
 +                .await
@@ -1043,10 +1055,10 @@ index 0000000..00f3028
 +        print(json.dumps({"error":str(exc)[:200] if type(exc) is ValueError else "Ошибка чтения сайтов"}))
 diff --git a/src-tauri/src/voice.py b/src-tauri/src/voice.py
 new file mode 100644
-index 0000000..6973925
+index 0000000..228e11a
 --- /dev/null
 +++ b/src-tauri/src/voice.py
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,296 @@
 +"""Windows-only bridge. Input is JSON on stdin, never a command line."""
 +import base64
 +import ctypes as c
@@ -1056,11 +1068,119 @@ index 0000000..6973925
 +import sys
 +
 +
++def recognize(model_dir, chunks):
++    """TinyASR v10 full-context pass. Audio chunks are mono float32 at 16 kHz."""
++    try:
++        lib = c.CDLL(str(model_dir / "tinyasr.dll"))
++    except OSError:
++        raise ValueError("Установите модуль TinyASR для Windows.")
++    ptr, string, size, uint = c.c_void_p, c.c_char_p, c.c_size_t, c.c_uint32
++
++    def bind(name, result, *args):
++        fn = getattr(lib, "tinyasr_" + name)
++        fn.argtypes, fn.restype = args, result
++        return fn
++
++    if bind("version", uint)() != 10:
++        raise ValueError("Обновите комплект TinyASR.")
++    load = bind("load_file", ptr, string, string, string, size)
++    release = bind("free", None, ptr)
++    close = bind("file_free", None, ptr)
++    push = bind("file_push", None, ptr, ptr, size)
++    next_part = bind("file_next", string, ptr)
++    err = c.create_string_buffer(512)
++
++    def path(name):
++        return str(model_dir / name).encode("utf8")
++
++    model = load(path("en-ru-uk.tzf"), path("silero_vad.onnx"), err, len(err))
++    if not model:
++        raise ValueError("Проверьте русскую модель TinyASR и Silero VAD.")
++    session = None
++    words = []
++    try:
++        bind("set_threads", None, ptr, uint)(model, 3)
++        para = bind("set_para_file", c.c_int, ptr, string, string, size)
++        if not para(model, path("tinypar.tpar"), err, len(err)):
++            raise ValueError("Проверьте файл tinypar.tpar.")
++        create = bind("file_new", ptr, ptr, string, uint, string, size)
++        session = create(model, b"ru", 4, err, len(err))
++        if not session:
++            raise ValueError("Не удалось запустить TinyASR.")
++
++        def drain():
++            while part := next_part(session):
++                for word in json.loads(part):
++                    if words and not word.get("join") and not word["text"].startswith("\n"):
++                        words.append(" ")
++                    words.append(word["text"])
++
++        for chunk in chunks:
++            push(session, chunk, len(chunk) // 4)
++            drain()
++        bind("file_finish", None, ptr)(session)
++        drain()
++        return "".join(words).strip()
++    finally:
++        if session:
++            close(session)
++        release(model)
++
++
++def audio_chunks(path):
++    # Force a local, single-container demuxer. Never pass the filename as a URL.
++    formats = {".ogg":"ogg", ".oga":"ogg", ".opus":"ogg", ".mp3":"mp3",
++               ".wav":"wav", ".m4a":"mov", ".flac":"flac"}
++    fmt = formats.get(path.suffix.lower())
++    if not fmt or not path.is_file() or not 0 < path.stat().st_size <= 128*1024*1024:
++        raise ValueError("Выберите аудиофайл до 128 МБ в поддерживаемом формате.")
++    try:
++        import av
++    except ImportError:
++        raise ValueError("Установите декодер PyAV для TinyASR.")
++    total = 0
++    resampler = av.AudioResampler(format="flt", layout="mono", rate=16000)
++    try:
++        with path.open("rb") as stream, av.open(stream, format=fmt, options={"protocol_whitelist":"pipe"}) as audio:
++            if not audio.streams.audio:
++                raise ValueError("Нет аудиодорожки.")
++            if audio.duration and audio.duration > 1800*av.time_base:
++                raise OverflowError
++            def frames():
++                yield from audio.decode(audio=0)
++                yield None  # flush the resampler
++            for frame in frames():
++                for block in resampler.resample(frame):
++                    total += block.samples
++                    if total > 1800*16000:
++                        raise OverflowError
++                    yield bytes(block.planes[0])[:block.samples*4]
++    except OverflowError:
++        raise ValueError("Выберите запись до 30 минут.")
++    except (av.FFmpegError, OSError, ValueError):
++        raise ValueError("Не удалось прочитать звук. Проверьте формат и целостность записи.")
++
++
++def audio_file(root, selected):
++    if not selected:
++        raise ValueError("Выберите аудиофайл заново.")
++    model_dir = root / "voice" / "tinyasr"
++    sys.path.insert(0, str(model_dir))
++    return recognize(model_dir, audio_chunks(Path(selected)))
++
++
 +def transcribe(root, pcm):
 +    raw = base64.b64decode(pcm, validate=True)
 +    if not 2000 <= len(raw) <= 32000*61 or len(raw) % 2:
 +        raise ValueError("Нужна запись длиной от секунды до минуты.")
 +    path = root / "voice"
++    if (path / "tinyasr" / "tinyasr.dll").is_file():
++        from array import array
++        def chunks():
++            for pos in range(0, len(raw), 32000):
++                samples = array("h", raw[pos:pos+32000])
++                yield array("f", (x / 32768 for x in samples)).tobytes()
++        return recognize(path / "tinyasr", chunks())
 +    with os.add_dll_directory(str(path)):
 +        lib = c.CDLL(str(path / "libvosk.dll"))
 +    ptr, string = c.c_void_p, c.c_char_p
@@ -1221,6 +1341,8 @@ index 0000000..6973925
 +        return windows(action, data["value"])
 +    if action in ("google","refresh","disconnect","setup"):
 +        return google(root, action, data["value"])
++    if action == "audio":
++        return audio_file(root, data.get("selected_path"))
 +    if action == "dictate":
 +        return transcribe(root, data["value"])
 +    if action == "read":
@@ -2782,14 +2904,14 @@ index a3eea79..5db3116 100644
              />
 diff --git a/src/components/Tools.tsx b/src/components/Tools.tsx
 new file mode 100644
-index 0000000..5ae4025
+index 0000000..1325829
 --- /dev/null
 +++ b/src/components/Tools.tsx
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,226 @@
 +import {Workspace} from "./Workspace";
 +import {Autopilot} from "./Autopilot";
 +import {useState,useRef,useEffect} from "react";
-+import { AlarmClock, BookOpen, CalendarDays, Check, FileUp, Folder, Mail, Mic, Search, Square, Volume2, Calculator, NotebookPen } from "lucide-react";
++import { AlarmClock, AudioLines, BookOpen, CalendarDays, Check, FileUp, Folder, Mail, Mic, Search, Square, Volume2, Calculator, NotebookPen } from "lucide-react";
 +import type { Desk } from "../lib/useDesk";
 +import {companion,parseLocal,record,type Item} from "../lib/connections";
 +import {displayTime} from "../lib/planner";
@@ -2832,7 +2954,7 @@ index 0000000..5ae4025
 +          const text=pcm && await companion("dictate",pcm);
 +          if(!live())return;
 +          if(!text){set("Не расслышал. Разговор приостановлен.");return}
-+          if(/^(стоп|конец разговора|заверши разговор)$/iu.test(text)){hide();return}
++          if(/^(стоп|конец разговора|заверши разговор)[.!?…]*$/iu.test(text.trim())){hide();return}
 +          if(!current.current.local || current.current.busy){set("Разговор приостановлен.");return}
 +          set("Думаю…");
 +          const response=await current.current.send(text,true);
@@ -2856,9 +2978,30 @@ index 0000000..5ae4025
 +  const [mode,set]=useState("");
 +  const [error,warn]=useState("");
 +  const [auto,toggle]=useState(false);
++  const [preview,show]=useState("");
++  const currentDraft=useRef(d.draft);
++  currentDraft.current=d.draft;
 +  const [call,connect]=useState(false);
 +  const last=useRef(d.messages[d.messages.length-1]);
 +  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;ref.current?.abort()}},[]);
++  function insert(text:string){
++    const next=(currentDraft.current+" "+text).trim();
++    if(next.length>6000){show(text);warn("Не помещается в сообщение. Скопируйте нужную часть.");return}
++    d.setDraft(next);show("");warn("");
++  }
++  async function fromFile(){
++    warn("");set("Выберите запись до 30 минут");
++    try{
++      const chosen=await companion("pick-file","audio");
++      if(!chosen || !alive.current)return;
++      set("TinyASR · распознаю на ноутбуке…");
++      const text=await companion("audio",JSON.parse(chosen).token);
++      if(!alive.current)return;
++      if(text)show(text);
++      else warn("В записи не удалось распознать речь.");
++    }catch(e){warn(String(e))}
++    finally{set("")}
++  }
 +  async function dictate(){
 +    if(ref.current){ref.current.abort();return}
 +    const control=new AbortController();
@@ -2871,8 +3014,8 @@ index 0000000..5ae4025
 +      const text=await companion("dictate",pcm);
 +      if(!alive.current)return;
 +      if(!text)warn("Речь не распознана.");
-+      else d.setDraft(old=>(old+" "+text).trim().slice(0,6000));
-+    }catch{warn("Проверьте разрешение микрофона и файлы Vosk.")}
++      else insert(text);
++    }catch(e){warn(typeof e==="string"?e:"Проверьте микрофон и модуль распознавания речи.")}
 +    finally{ref.current=undefined;set("")}
 +  }
 +  const answer=[...d.messages].reverse().find(m=>m.role==="assistant")?.content;
@@ -2888,12 +3031,21 @@ index 0000000..5ae4025
 +    last.current=latest;
 +  },[auto,d.messages]);
 +  if(call)return <Conversation desk={d} hide={()=>connect(false)}/>;
++  if(preview)return <div className="voice-controls transcript">
++    <span>TinyASR · Русский</span>
++    <button type="button" onClick={()=>insert(preview)}>В черновик</button>
++    <button type="button" onClick={()=>{show("");warn("")}}>Закрыть</button>
++    <textarea aria-label="Расшифровка" readOnly value={preview} rows={4}/>
++    {error&&<small role="status">{error}</small>}
++  </div>;
 +  return <div className="voice-controls">
 +    <button type="button" disabled={!d.local || d.busy || !!mode || !!d.draft} onClick={()=>connect(true)}
 +      title="Диалог с локальной Qwen до команды «стоп». Микрофон включается при нажатии.">Разговор</button>
 +    <button type="button" className={ref.current?"listening":""} aria-label={ref.current?"Остановить запись":"Диктовать"}
 +      disabled={!!mode && !ref.current} onClick={()=>void dictate()}>{ref.current?<Square size={14}/>:<Mic size={15}/>} {ref.current?"Стоп":"Диктовка"}</button>
-+    <button type="button" disabled={!answer || !!mode} aria-label="Прочитать ответ" onClick={()=>answer&&void read(answer)}><Volume2 size={15}/> Читать</button>
++    <button type="button" disabled={!!mode} aria-label="Расшифровать аудио" onClick={()=>void fromFile()}
++      title="TinyASR · русская речь из OGG, OPUS, MP3, WAV, FLAC или M4A до 30 минут"><AudioLines size={15}/> Аудио</button>
++    <button type="button" disabled={!answer || !!mode} title="Прочитать ответ" aria-label="Прочитать ответ" onClick={()=>answer&&void read(answer)}><Volume2 size={15}/></button>
 +    <label><input type="checkbox" checked={auto} onChange={e=>toggle(e.target.checked)}/>Авто</label>
 +    {(error||mode)&&<small role="status">{error||mode}</small>}
 +  </div>
@@ -4698,10 +4850,10 @@ index e0f3df0..0b39b5b 100644
 +}
 diff --git a/src/tools.css b/src/tools.css
 new file mode 100644
-index 0000000..a20d1f9
+index 0000000..b9c7e7e
 --- /dev/null
 +++ b/src/tools.css
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,43 @@
 +.desk .voice-controls,.desk .tool-menu,.desk .shortcuts {display:flex;align-items:center;gap:5px}
 +.desk .voice-controls {font-size:12px;justify-content:space-between;flex-wrap:wrap;margin-bottom:-6px}
 +.desk .voice-controls small {width:100%;text-align:center;color:#ffdaac}
@@ -4738,6 +4890,13 @@ index 0000000..a20d1f9
 +.win-list small {color:#f4d4ad}
 +.desk-tools input::placeholder {color:#b6b8bf}
 +.desk .desk-tools>div>button:only-child {width:100%;background:#30323a}
++
++.desk .voice-controls button {gap:4px}
++.desk .transcript span {color:#f4d4ad;margin-right:auto}
++.desk .transcript textarea {width:100%;resize:none;user-select:text;background:#28292f;color:#fff;
++  border:1px solid #494b53;border-radius:10px;padding:8px;font:13px/1.4 "Segoe UI",sans-serif}
++.desk .voice-controls {column-gap:3px}
++.desk .voice-controls label input {margin:0}
 diff --git a/tests/missions.test.mjs b/tests/missions.test.mjs
 new file mode 100644
 index 0000000..19baae6

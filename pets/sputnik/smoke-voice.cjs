@@ -32,7 +32,10 @@ window.AudioContext=class{
    window.pt={x:900,y:900};
    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:"pet"},currentWebview:{label:"pet"}},transformCallback:()=>0,unregisterCallback:()=>{},convertFileSrc:path=>path,invoke:async (cmd,args)=>{if(cmd==="send_llm_chat"){window.calls=(window.calls||0)+1;window.payload=args.request;await new Promise(r=>setTimeout(r,700)); if(window.failure)throw Error("offline");return {content:"План готов"}}
-     if(cmd==="companion"){window.last=args;if(args.action==="dictate")return "привет";if(args.action==="read")window.spoken=args.value;return args.action==="google"?JSON.stringify([{id:'g',title:"Встреча на неделе",at:1924153200000}]):"OK"}
+     if(cmd==="companion"){window.last=args;if(args.action==="dictate")return window.opens>=3?"Стоп.":"привет";
+       if(args.action==="pick-file")return window.cancel?"":JSON.stringify({name:"голос.ogg",token:"selected"});
+       if(args.action==="audio")return args.value==="selected"?window.audio:"";
+       if(args.action==="read")window.spoken=args.value;return args.action==="google"?JSON.stringify([{id:'g',title:"Встреча на неделе",at:1924153200000}]):"OK"}
      if(cmd==="list_pet_packages")return [pkg];
      if(cmd==="get_cursor_position")return window.pt;
      if(cmd==="get_pet_window_frame")return {x:0,y:0,width:125,height:135};
@@ -43,7 +46,7 @@ window.AudioContext=class{
  });
 const stage=page.locator(".pet-stage");
 const click=async name=>page.getByRole('button',{name,exact:true}).click();
-const form=page.locator('.desk textarea');
+const form=page.locator('.desk form textarea');
 const pause=async(ms=140)=>page.waitForTimeout(ms);
 const shot=async n=>{await pause(300);await page.screenshot({path:path.join(out,n+'.png'),clip:{x:0,y:0,width:512,height:500},omitBackground:true})};
 const send=async text=>{await form.fill(text);await form.press('Enter');await pause()};
@@ -55,10 +58,28 @@ await click("Диктовать");await pause(380);
 await click("Остановить запись");await pause(240);
 assert.equal(await form.inputValue(),"привет");
 assert.equal(await page.evaluate(()=>window.calls||0),0);
+await page.evaluate(()=>{window.cancel=true});
+await click("Расшифровать аудио");await pause();
+assert.equal(await form.inputValue(),"привет");
+await page.evaluate(()=>{window.cancel=false;window.audio="Напомни через десять минут сделать перерыв."});
+await click("Расшифровать аудио");
+const preview=page.getByLabel("Расшифровка",{exact:true});
+await preview.waitFor();
+assert.equal(await preview.inputValue(),"Напомни через десять минут сделать перерыв.");
+assert.equal(await form.inputValue(),"привет");
+await shot('audio');
+await click("В черновик");
+assert.equal(await form.inputValue(),"привет Напомни через десять минут сделать перерыв.");
+await page.evaluate(()=>{window.audio="я".repeat(6500)});
+await click("Расшифровать аудио");await click("В черновик");
+assert.equal((await preview.inputValue()).length,6500);
+assert.equal(await form.inputValue(),"привет Напомни через десять минут сделать перерыв.");
+await click("Закрыть");
+assert.deepEqual(await page.evaluate(()=>[window.opens,window.calls||0]),[1,0]);
 await form.fill("");await click("Разговор");
 await page.waitForFunction(()=>window.spoken==="План готов");
 await page.waitForFunction(()=>window.opens>=3);
-await click("Завершить разговор");
+await page.getByRole("button",{name:"Разговор",exact:true}).waitFor();
 await pause(400);
 const res=await page.evaluate(()=>[window.opens,window.stops,window.calls]);
 console.log("mic starts, stops, calls",res);
