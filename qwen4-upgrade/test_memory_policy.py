@@ -116,6 +116,66 @@ class MemoryTests(TestCase):
         sample.assert_not_called()
         post.assert_not_called()
 
+    def test_prepare_only_starts_selected_profile_once_and_never_extends_idle(self):
+        e = self.engine
+        key = e.selected
+        e.release("manual")
+        enough = dict(AvailPhys=12*1024**3, AvailPageFile=15*1024**3)
+        with mock.patch.object(rt.win32api, "GlobalMemoryStatusEx", return_value=enough), \
+                mock.patch.object(rt, "prepare_prefix", return_value=63) as warm, \
+                mock.patch.object(e, "load", side_effect=self.load) as load, \
+                mock.patch.object(Path, "exists", return_value=False):
+            with self.assertRaises(ValueError):
+                e.prepare({"model":"other"})
+            with self.assertRaises(ValueError):
+                e.prepare({"text":"unsubmitted"})
+            load.assert_not_called()
+            self.assertEqual(e.prepare({}), {"ok": True, "prefix_tokens":63})
+            self.now = 9
+            self.assertTrue(e.prepare({})["ok"])
+            self.assertEqual(e.memory.snapshot()["idle_seconds"], 9)
+            load.assert_called_once_with(key)
+            warm.assert_called_once()
+
+    def test_prepare_respects_opt_out_memory_and_pending_requests(self):
+        e = self.engine
+        e.release("manual")
+        info = dict(AvailPhys=8*1024**3, AvailPageFile=15*1024**3)
+        def requested(key, **kwargs):
+            self.load(key)
+            e.awaiting_chat.set()
+        with mock.patch.object(rt.win32api, "GlobalMemoryStatusEx", return_value=info), \
+                mock.patch.object(rt, "prepare_prefix") as warm, \
+                mock.patch.object(e, "load", side_effect=requested) as load, \
+                mock.patch.object(Path, "exists", return_value=False) as exists:
+            self.assertFalse(e.prepare({})["ok"])
+            info["AvailPhys"] = 12 * 1024**3
+            exists.return_value = True
+            self.assertFalse(e.prepare({})["ok"])
+            exists.return_value = False
+            e.busy = 1
+            self.assertFalse(e.prepare({})["ok"])
+            load.assert_not_called()
+            e.busy = 0
+            self.assertTrue(e.prepare({})["ok"])
+            warm.assert_not_called()
+
+    def test_startup_prefix_has_only_public_instructions(self):
+        from serve.russian import DEFAULT_CHAT
+        def post(path, payload):
+            if path == "/apply-template":
+                self.assertEqual(len(payload["messages"]), 2)
+                self.assertEqual(payload["messages"][0]["content"], DEFAULT_CHAT)
+                return {"prompt": DEFAULT_CHAT+" USER "+payload["messages"][1]["content"]+" end"}
+            if path == "/tokenize":
+                self.assertEqual(payload["content"], DEFAULT_CHAT+" USER ")
+                return {"tokens":[1,2,3]}
+            self.assertEqual(path, "/completion")
+            self.assertEqual(payload["prompt"], [1,2,3])
+            self.assertTrue(payload["cache_prompt"])
+        self.assertEqual(rt.prepare_prefix(post), 3)
+        self.assertEqual(rt.prepare_prefix(lambda *_: {"prompt":"unsupported"}), 0)
+
     def test_real_handlers_use_on_demand_load_but_not_for_polling(self):
         engine = self.engine
         self.now = 1000

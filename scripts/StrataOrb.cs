@@ -26,7 +26,18 @@ sealed partial class OrbWindow:Form {
  readonly Bitmap sheet=new Bitmap(assets+"spritesheet.png");
  readonly NotifyIcon tray=new NotifyIcon();
  readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=250};
- readonly TextBox input=new TextBox();
+ // WM_SETTEXT (templates, history and retries) is not an invitation to load weights.
+ sealed class Composer : TextBox {
+    public bool Insertion {get; private set;}
+    protected override void WndProc(ref Message m){
+        const int WM_CHAR=0x102, WM_PASTE=0x302, WM_IME_CHAR=0x286, WM_IME_COMPOSITION=0x10f;
+        bool was=Insertion;
+        if(m.Msg==WM_CHAR||m.Msg==WM_PASTE||m.Msg==WM_IME_CHAR||m.Msg==WM_IME_COMPOSITION)
+            Insertion=m.Msg!=WM_CHAR||m.WParam.ToInt64()!=8;
+        try{base.WndProc(ref m);}finally{Insertion=was;}
+    }
+ }
+ readonly Composer input=new Composer();
  readonly RichTextBox output=new RichTextBox();
  readonly ToolTip tips=new ToolTip{ShowAlways=true};
  readonly Dictionary<string,Button> buttons=new Dictionary<string,Button>();
@@ -218,6 +229,20 @@ sealed partial class OrbWindow:Form {
     policyText.Text=!connected?"Нет связи с сервером":timeout<=0?"":vm?"VMware · экономия · "+delay:"Автовыгрузка · "+delay;
     serverBusy=js.TryGetValue("busy",out data)&&true.Equals(data);
  }
+ bool draftStarted,preparing,canPrepare;
+ async void PrepareOnInput(){
+    if(input.Text.Trim().Length==0){draftStarted=false;return;}
+    if(!input.Insertion||draftStarted)return;
+    draftStarted=true;
+    if(!canPrepare||preparing||busy||switching||serverBusy||!connected||loaded||preview)return;
+    preparing=true;
+    try{
+        // Never send draft text or wait for warmup in Send().
+        using(var content=Payload(new{}))
+        using(var reply=await http.PostAsync(api+"/api/models/prepare",content)){}
+    }catch(HttpRequestException){}catch(OperationCanceledException){}catch(ObjectDisposedException){}
+    finally{preparing=false;}
+ }
  bool CanUnload(){
     return connected&&loaded&&profile.Length>0&&!serverBusy&&!busy&&!switching;
  }
@@ -227,6 +252,7 @@ sealed partial class OrbWindow:Form {
  }
  async void Unload(){
     if(!CanUnload())return;
+    draftStarted=input.Text.Trim().Length>0;
     switching=true;healthVersion++;status="Выгрузка…";meterTimer.Stop();revision++;LayoutWindow();
     try{
         using(var timeout=new CancellationTokenSource(15000))
@@ -267,6 +293,7 @@ sealed partial class OrbWindow:Form {
         }
         bool refresh=!loaded||profile!=(string)js["model_id"];
         profile=(string)js["model_id"];loaded=(bool)js["loaded"]&&(string)js["status"]!="loading";
+        canPrepare=(string)js["status"]=="unloaded";
         connected=true;ReadMemory(js);if(refresh&&loaded)Later();
         status=loaded?(serverBusy?"Занята":"Готова"):(string)js["status"]=="loading"?"Загрузка…":(string)js["status"]=="failed"?"Сбой модели":"По запросу";
       }
@@ -543,7 +570,7 @@ sealed partial class OrbWindow:Form {
     input.AccessibleName="Ваш вопрос";input.SetBounds(40,362,282,48);input.TabIndex=0;Controls.Add(input);
     hint.BackColor=surface;hint.ForeColor=muted;hint.Font=body;hint.Text="Напишите вопрос…";hint.Cursor=Cursors.IBeam;
     hint.SetBounds(43,362,260,26);hint.Click+=(s,e)=>input.Focus();Controls.Add(hint);hint.BringToFront();
-    meterTimer.Tick+=(s,e)=>Meter();input.TextChanged+=(s,e)=>{Later();buttons["send"].Enabled=busy||(!switching&&input.Text.Trim().Length>0);hint.Visible=!compact&&input.TextLength==0;};
+    meterTimer.Tick+=(s,e)=>Meter();input.TextChanged+=(s,e)=>{PrepareOnInput();Later();buttons["send"].Enabled=busy||(!switching&&input.Text.Trim().Length>0);hint.Visible=!compact&&input.TextLength==0;};
     input.GotFocus+=(s,e)=>Invalidate();input.LostFocus+=(s,e)=>Invalidate();
     input.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter&&!e.Shift){e.SuppressKeyPress=true;if(!busy)Send();}};
     KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;HideWindow();}};

@@ -15,7 +15,9 @@ sealed partial class OrbWindow {
         public bool vm,missing,active,reject,offline,loading,loaded=true;
         public string model="qwen4-standard";
         public string lastPost="";
-        public int unloads;
+        public int unloads, prepares;
+        public string prepareBody;
+        public TaskCompletionSource<HttpResponseMessage> preparing;
         public TaskCompletionSource<HttpResponseMessage> hold;
         public HttpResponseMessage stale;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
@@ -31,6 +33,12 @@ sealed partial class OrbWindow {
                 var response=new HttpResponseMessage{Content=new StringContent(json.Serialize(value))};
                 if(hold!=null){stale=response;return await hold.Task;}
                 return response;
+            }
+            if(path=="/api/models/prepare"&&request.Method==HttpMethod.Post){
+                prepares++;
+                prepareBody=await request.Content.ReadAsStringAsync();
+                if(preparing!=null)return await preparing.Task;
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
             if(path=="/api/models/unload"&&request.Method==HttpMethod.Post){
                 lastPost=await request.Content.ReadAsStringAsync();
@@ -63,10 +71,17 @@ sealed partial class OrbWindow {
         Verify(TextRenderer.MeasureText("Qwen 4 · Обычная",semibold).Width<=buttons["model"].Width-118,"Clipped model");
         Verify(TextRenderer.MeasureText("Выгрузить",semibold).Width<buttons["unload"].Width,"Clipped unload");
     }
+    static void PumpUntil(Func<bool> ready){
+        DateTime deadline=DateTime.UtcNow.AddSeconds(10);
+        while(!ready()){Application.DoEvents();if(DateTime.UtcNow>deadline)throw new TimeoutException();}
+    }
     void Drain(){
         DateTime deadline=DateTime.UtcNow.AddSeconds(10);
         do{Application.DoEvents();if(DateTime.UtcNow>deadline)throw new TimeoutException();}while(check||busy||switching);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr wnd,int message,IntPtr wParam,IntPtr lParam);
+    void TypeChar(char ch){SendMessage(input.Handle,0x102,(IntPtr)ch,IntPtr.Zero);}
     void RunChecks(FakeBackend backend){
         Button button=buttons["unload"];
         Verify(!button.Enabled,"Unavailable before first health");
@@ -95,11 +110,32 @@ sealed partial class OrbWindow {
         var pending=backend.hold;backend.hold=null;pending.SetResult(backend.stale);Drain();
         Verify(!loaded&&!button.Enabled&&input.Text=="Сохранить черновик","Stale health or lost draft");
         Verify(backend.unloads==2&&backend.lastPost=="{\"model\":\"qwen4-heretic\"}","Explicit profile");
+        preview=false;
+        TypeChar('!');
+        Verify(backend.prepares==0,"Editing an explicitly unloaded draft must not reload");
+        input.Clear();Prompt("Черновик");
+        Verify(backend.prepares==0,"Restore must not preload");
+        input.Clear();TypeChar(' ');
+        Verify(backend.prepares==0,"Ignore whitespace");
+        backend.preparing=new TaskCompletionSource<HttpResponseMessage>();
+        TypeChar('А');TypeChar('Б');
+        PumpUntil(()=>backend.prepareBody!=null);
+        Verify(preparing&&backend.prepares==1&&backend.prepareBody=="{}"&&input.Text==" АБ","One empty intent per draft");
+        preview=true;
         buttons["send"].PerformClick();Drain();
+        Verify(preparing&&output.Text=="Ответ готов.","Send while prepare is pending");
+        backend.preparing.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        PumpUntil(()=>!preparing);
+        Verify(backend.prepares==1,"Send must not request another preload");
         Verify(button.Enabled&&output.Text=="Ответ готов."&&history.Count==2,"Wake on chat");
         CheckLayout();ToggleAnswer();CheckLayout();ToggleAnswer();CheckLayout();
         button.PerformClick();Drain();
         Verify(!loaded&&output.Text=="Ответ готов."&&history.Count==2,"Retain answer and chat");
+        preview=false;
+        TypeChar('В');TypeChar('Г');
+        PumpUntil(()=>!preparing);
+        Verify(backend.prepares==2,"Next draft after send");
+        preview=true;
         backend.missing=true;Health();Drain();CheckLayout();Verify(vramFraction==0&&policyText.Text=="","Missing telemetry");
         backend.offline=true;Health();Drain();CheckLayout();Verify(!button.Enabled&&!connected&&ramFraction>0,"Offline");
 

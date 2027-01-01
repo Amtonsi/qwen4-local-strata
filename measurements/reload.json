@@ -1,0 +1,180 @@
+{
+  "profile": "Qwen4-35B-A3B-Heretic-IQ3_XXS",
+  "context": 8192,
+  "backend": "b13468",
+  "device": "RTX 3050 Ti 4 GiB",
+  "system_ram_gib": 32,
+  "os_page_cache_cleared": false,
+  "runs": [
+    {
+      "setting": "previous",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "unloaded": {
+        "first_s": 17.439,
+        "total_s": 17.867,
+        "answer": "42"
+      },
+      "elapsed_s": 17.867,
+      "resident": {
+        "first_s": 1.497,
+        "total_s": 1.72,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "direct",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "unloaded": {
+        "first_s": 14.398,
+        "total_s": 14.821,
+        "answer": "42"
+      },
+      "elapsed_s": 14.821,
+      "resident": {
+        "first_s": 1.65,
+        "total_s": 1.852,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "experiment_no_repack",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "unloaded": {
+        "first_s": 15.319,
+        "total_s": 15.789,
+        "answer": "42"
+      },
+      "elapsed_s": 15.789,
+      "resident": {
+        "first_s": 1.981,
+        "total_s": 2.233,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "direct",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "unloaded": {
+        "first_s": 14.561,
+        "total_s": 14.996,
+        "answer": "42"
+      },
+      "elapsed_s": 14.996,
+      "resident": {
+        "first_s": 2.096,
+        "total_s": 2.337,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "previous",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "unloaded": {
+        "first_s": 17.364,
+        "total_s": 17.668,
+        "answer": "42"
+      },
+      "elapsed_s": 17.668,
+      "resident": {
+        "first_s": 1.375,
+        "total_s": 1.573,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "experiment_extra_warmup",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "prefix_tokens": 67,
+      "prepare_s": 26.101,
+      "prepared": {
+        "first_s": 2.274,
+        "total_s": 3.084,
+        "answer": "42"
+      },
+      "elapsed_s": 29.185,
+      "resident": {
+        "first_s": 3.841,
+        "total_s": 4.05,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "prepare",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "prefix_tokens": 67,
+      "prepare_s": 25.099,
+      "prepared": {
+        "first_s": 1.863,
+        "total_s": 2.155,
+        "answer": "42"
+      },
+      "elapsed_s": 27.255,
+      "resident": {
+        "first_s": 1.061,
+        "total_s": 1.264,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "experiment_extra_warmup",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "prefix_tokens": 67,
+      "prepare_s": 25.508,
+      "prepared": {
+        "first_s": 2.544,
+        "total_s": 2.786,
+        "answer": "42"
+      },
+      "elapsed_s": 28.294,
+      "resident": {
+        "first_s": 1.129,
+        "total_s": 1.325,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "prepare",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "prefix_tokens": 67,
+      "prepare_s": 25.252,
+      "prepared": {
+        "first_s": 1.815,
+        "total_s": 2.158,
+        "answer": "42"
+      },
+      "elapsed_s": 27.41,
+      "resident": {
+        "first_s": 1.073,
+        "total_s": 1.313,
+        "answer": "39"
+      }
+    },
+    {
+      "setting": "live_prepare",
+      "model": "qwen4-heretic",
+      "vmware": true,
+      "prefix_tokens": 67,
+      "prepare_s": 24.759,
+      "prepared": {
+        "first_s": 2.17,
+        "total_s": 2.432,
+        "answer": "42"
+      },
+      "elapsed_s": 27.191,
+      "resident": {
+        "first_s": 1.144,
+        "total_s": 1.372,
+        "answer": "39"
+      }
+    }
+  ]
+}

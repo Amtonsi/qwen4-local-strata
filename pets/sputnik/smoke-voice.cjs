@@ -32,7 +32,9 @@ window.AudioContext=class{
    window.pt={x:900,y:900};
    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:"pet"},currentWebview:{label:"pet"}},transformCallback:()=>0,unregisterCallback:()=>{},convertFileSrc:path=>path,invoke:async (cmd,args)=>{if(cmd==="send_llm_chat"){window.calls=(window.calls||0)+1;window.payload=args.request;await new Promise(r=>setTimeout(r,700)); if(window.failure)throw Error("offline");return {content:"План готов"}}
-     if(cmd==="companion"){window.last=args;if(args.action==="dictate")return window.opens>=3?"Стоп.":"привет";
+     if(cmd==="companion"){window.last=args;
+       if(args.action==="prepare"){(window.hints??=[]).push(args.value);return ""}
+       if(args.action==="dictate")return window.opens>=3?"Стоп.":"привет";
        if(args.action==="pick-file")return window.cancel?"":JSON.stringify({name:"голос.ogg",token:"selected"});
        if(args.action==="audio")return args.value==="selected"?window.audio:"";
        if(args.action==="read")window.spoken=args.value;return args.action==="google"?JSON.stringify([{id:'g',title:"Встреча на неделе",at:1924153200000}]):"OK"}
@@ -54,6 +56,10 @@ const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('pet.desk.v1')
 await page.goto("http://pet.local/");
 await stage.waitFor();await pause(380);
 await click("Открыть чат"); await shot('desk');
+assert.deepEqual(await page.evaluate(()=>window.hints||[]),[]);
+await form.pressSequentially("abc");
+assert.deepEqual(await page.evaluate(()=>window.hints),[""]);
+await form.fill("");
 await click("Диктовать");await pause(380);
 await click("Остановить запись");await pause(240);
 assert.equal(await form.inputValue(),"привет");
@@ -83,6 +89,7 @@ await page.getByRole("button",{name:"Разговор",exact:true}).waitFor();
 await pause(400);
 const res=await page.evaluate(()=>[window.opens,window.stops,window.calls]);
 console.log("mic starts, stops, calls",res);
+assert.deepEqual(await page.evaluate(()=>window.hints),[""]);
 assert.equal(res[0],res[1]);assert.equal(res[2],1);
 assert.deepEqual(errs,[]);
 }finally{await browser.close()}

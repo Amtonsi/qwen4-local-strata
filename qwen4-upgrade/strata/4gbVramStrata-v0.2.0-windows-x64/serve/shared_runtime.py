@@ -105,6 +105,26 @@ def probe_backend(post):
     return dict(erased=erased, ms=round((time.perf_counter()-started)*1000,2))
 
 
+def prepare_prefix(post):
+    """Cache only the public default system message, never a draft or chat history."""
+    from serve.russian import DEFAULT_CHAT
+    mark = "__STRATA_FIRST_USER_MESSAGE__"
+    template = post('/apply-template', {'messages': [
+        {'role':'system', 'content':DEFAULT_CHAT},
+        {'role':'user', 'content':mark},
+    ]})['prompt']
+    prefix, found, _ = template.partition(mark)
+    if not prefix or not found or DEFAULT_CHAT not in prefix:
+        return 0
+    tokens = post('/tokenize', dict(content=prefix, parse_special=True, add_special=False))['tokens']
+    if not isinstance(tokens, list) or not 0 < len(tokens) <= 256:
+        return 0
+    # Same protocol as background history prefill. Never expose the generated token.
+    post('/completion', dict(prompt=tokens, n_predict=1, id_slot=0,
+                             cache_prompt=True, temperature=0, stream=False))
+    return len(tokens)
+
+
 class SharedEngine:
     def __init__(self):
         self.profiles = json.loads(CONFIG.read_text(encoding='utf-8-sig'))
@@ -117,6 +137,7 @@ class SharedEngine:
         self.error = ''
         self.busy = 0
         self.memory = MemoryPolicy()
+        self.awaiting_chat = threading.Event()
         self.prefill = None
         self.mtp = False
         self.checkpoints = False
@@ -216,15 +237,19 @@ class SharedEngine:
         try:
             with socket.socket() as guard:
                 guard.bind(('127.0.0.1', PORT))
+            # b13468: --cpu-moe and --n-cpu-moe override placement. The fit
+            # estimator reads metadata and then rejects these overrides.
             args = [str(ENGINE), '-m', str(weights), '--alias', key, '--host', '127.0.0.1',
-                    '--port', str(PORT), '--device', 'CUDA0', '--fit', 'on', '--fit-target', '800',
+                    '--port', str(PORT), '--device', 'CUDA0', '--fit', 'off',
                     '-c', str(CONTEXT), '-t', '5', '-tb', '6', '--parallel', '1', '--batch-size', '256',
                     '--ubatch-size', '128', '--reasoning', 'off', '--cache-ram', '256', '--ctx-checkpoints', '0' if fast else '2',
                     '--load-mode', expert_load_mode(fast, bool(profile.get('vision'))), '--lazy-mode', 'on', '--cpu-moe', '--offline',
                     '--no-ui', '--no-warmup', '--cors-origins','http://127.0.0.1:18080']
             # RTX 3050 Ti 4 GB. Keep a small expert cache and use larger prompt batches.
             if fast:
-                args.remove('--no-warmup')
+                # Only run the synthetic warm-up off the request's critical path.
+                if probe:
+                    args.remove('--no-warmup')
                 for option, value in [('-t','6'),('-tb','10'),('--batch-size','512'),('--ubatch-size','512')]:
                     args[args.index(option)+1] = value
                 if optimize and mtp:
@@ -283,7 +308,7 @@ class SharedEngine:
                 if self.process.poll() is not None:
                     raise RuntimeError(f'Ошибка запуска модели. Журнал {LOG}')
                 try:
-                    with HTTP.open(BASE+'/health',timeout=2) as response:
+                    with HTTP.open(BASE+'/health',timeout=.25) as response:
                         if json.load(response).get('status')=='ok':
                             if '--slot-save-path' in args:
                                 self.startup_probe = probe_backend(backend_post)
@@ -298,7 +323,7 @@ class SharedEngine:
                             return
                 except (OSError,ValueError):
                     pass
-                time.sleep(.4)
+                time.sleep(.05)
             raise TimeoutError('Загрузка модели превысила 240 с.')
         except Exception as error:
             self.stop()
@@ -324,6 +349,41 @@ class SharedEngine:
         finally:
             if template_dir is not None:
                 template_dir.cleanup()
+
+    def prepare(self, body):
+        """One optional local start from an editor. No messages or profile switches."""
+        if body:
+            raise ValueError('Для предварительной загрузки нужен пустой объект.')
+        if not self.lock.acquire(blocking=False):
+            return {'ok':False}
+        try:
+            if self.status() == 'loaded':
+                return {'ok':True}
+            if (self.state != 'unloaded' or self.in_use()
+                    or CONFIG.with_name('no-prepare.local.flag').exists()):
+                return {'ok':False}
+            try:
+                info = win32api.GlobalMemoryStatusEx()
+                if info['AvailPhys'] < 9 * 1024**3 or info['AvailPageFile'] < 10 * 1024**3:
+                    return {'ok':False}
+            except (OSError, KeyError, AttributeError, win32api.error):
+                return {'ok':False}
+            self.awaiting_chat.clear()
+            self.load(self.selected)
+            cached = 0
+            if not self.awaiting_chat.is_set():
+                self.busy += 1
+                try:
+                    cached = prepare_prefix(backend_post)
+                except (OSError, ValueError, KeyError, TypeError):
+                    # Missing optional backend endpoints cannot prevent a real turn.
+                    pass
+                finally:
+                    self.busy -= 1
+            self.memory.touch()
+            return {'ok':True, 'prefix_tokens':cached}
+        finally:
+            self.lock.release()
 
     def change(self,path,body):
         if not self.lock.acquire(blocking=False):
@@ -450,7 +510,7 @@ def serve_shared(bridge, port):
                     return
                 if path=='/api/documents/parse':
                     return self.document_parse()
-            if path not in ('/api/models/load','/api/models/unload','/v1/chat/completions','/tokenize','/api/context'):
+            if path not in ('/api/models/load','/api/models/unload','/api/models/prepare','/v1/chat/completions','/tokenize','/api/context'):
                 return self.json(404,{'error':{'message':'Нет такого маршрута Strata'}})
             if not self._own_page('model requests'):
                 return
@@ -458,8 +518,12 @@ def serve_shared(bridge, port):
                 body=json.loads(self._body() or b'{}')
                 if not isinstance(body,dict):
                     raise ValueError('Ожидается JSON-объект.')
+                if path == '/api/models/prepare':
+                    return self.json(200,engine.prepare(body))
                 if path.startswith('/api/models/'):
                     return self.json(200,engine.change(path,body))
+                if path == '/v1/chat/completions':
+                    engine.awaiting_chat.set()
                 wait_start=time.perf_counter()
                 with engine.lock:
                     lock_ms=round((time.perf_counter()-wait_start)*1000,3)

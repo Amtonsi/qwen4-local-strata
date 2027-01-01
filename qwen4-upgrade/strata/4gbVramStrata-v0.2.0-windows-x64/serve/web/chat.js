@@ -154,6 +154,21 @@ function loadCfg() {
     system: typeof raw.system === "string" ? raw.system : "",
   };
 }
+// One best-effort wake per draft. Restores, polling and model switches never call this.
+let draftStarted = false, preparing = false;
+function prepareOnInput(event) {
+  if (!event.isTrusted) return;
+  if (!refs.input.value.trim()) { draftStarted = false; return; }
+  if (draftStarted || !event.inputType?.startsWith("insert")) return;
+  draftStarted = true;
+  const h = state.health;
+  if (preparing || state.jobs.size || h?.service !== "llama.cpp CUDA" ||
+      h.status !== "unloaded" || h.busy) return;
+  preparing = true;
+  // No text, session id, model switch or conversation API. Send never awaits this request.
+  fetch("api/models/prepare", { method: "POST", headers: headers(), body: "{}" })
+    .catch(() => {}).finally(() => { preparing = false; });
+}
 function healthLine() {
   const h = state.health;
   if (!h) return "server health unavailable";
@@ -316,6 +331,7 @@ function mountChat() {
     if (state.busy) { if (refs.hint) refs.hint.textContent = "Wait for the answer or press Stop."; return; }
     send();
   });
+  refs.input.addEventListener("input", prepareOnInput);
   refs.input.addEventListener("input", updateSendState);
   refs.input.addEventListener("input", scheduleContext);
   refs.cfg.addEventListener("input", scheduleContext);
@@ -906,7 +922,7 @@ function turnClick(e) {
   if (!act || !m) return;
   if (act === "copy") copyText(m.content || "", btn);
   else if (act === "edit" && !state.busy) {
-    refs.input.value = m.content || "";
+    refs.input.value = m.content || ""; draftStarted = false;
     state.files = Array.isArray(m.attachments) ? m.attachments.slice() : [];
     c.messages.splice(i); saveChats(); renderFiles(); renderThread(); refs.input.focus();
   } else if (act === "regen" && !state.busy) {
@@ -958,7 +974,7 @@ function send() {
   const c = active();
   c.messages.push({ role: "user", content: text, attachments: state.files.slice() });
   if (c.title === "Новый чат") c.title = (text || state.files[0].filename).replace(/\s+/g, " ").slice(0, 48);
-  state.files = []; refs.input.value = ""; renderFiles(); saveChats(); renderSessions(); updateSendState(); renderThread();
+  state.files = []; refs.input.value = ""; draftStarted = false; renderFiles(); saveChats(); renderSessions(); updateSendState(); renderThread();
   run(c);
 }
 /* ---- Answer now: end the thinking early and start the answer while the stream is still open ----
