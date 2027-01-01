@@ -13,6 +13,8 @@ import urllib.request
 import win32api
 import win32job
 
+from serve.memory_policy import MemoryPolicy
+
 HOME = Path(__file__).resolve().parents[4]
 ENGINE = HOME / 'qwen4-upgrade/staging/cuda-runtime/llama-server.exe'
 CONFIG = HOME / 'config/strata-models.json'
@@ -114,6 +116,8 @@ class SharedEngine:
         self.state = 'unloaded'
         self.error = ''
         self.busy = 0
+        self.memory = MemoryPolicy()
+        self.prefill = None
         self.mtp = False
         self.checkpoints = False
         self.compute = 'stock'
@@ -126,7 +130,8 @@ class SharedEngine:
         win32job.SetInformationJobObject(self.job, cls, info)
 
     def status(self):
-        if self.state == 'loaded' and self.process.poll() is not None:
+        process = self.process
+        if self.state == 'loaded' and process is not None and process.poll() is not None:
             self.error = 'Процесс модели завершился. Нажмите «Загрузить» для повтора.'
             self.state = 'failed'
         return self.state
@@ -140,7 +145,33 @@ class SharedEngine:
                     images=bool(profile.get('vision')), loaded=state == 'loaded', mtp=self.mtp and state=='loaded',
                     status='ok' if state == 'loaded' else state, error=self.error,
                     image_generation=False, api_monitor=False, api_key=False,
-                    service='llama.cpp CUDA', busy=bool(self.busy))
+                    service='llama.cpp CUDA', busy=self.in_use(), memory_policy=self.memory.snapshot())
+
+    def in_use(self):
+        return bool(self.busy) or (self.prefill is not None and self.prefill.is_busy())
+
+    def release(self, reason):
+        # Caller holds self.lock, also used to admit requests and schedule prefill.
+        if self.in_use():
+            raise RuntimeError('Дождитесь завершения ответа и подготовки контекста.')
+        if self.prefill is not None:
+            self.prefill.cancel()
+        self.stop()
+        self.memory.released(reason)
+
+    def release_if_idle(self):
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            if self.status() != 'loaded' or self.in_use():
+                return False
+            policy = self.memory.snapshot()
+            if policy['idle_seconds'] < policy['timeout_seconds']:
+                return False
+            self.release('vmware' if policy['vmware'] else 'idle')
+            return True
+        finally:
+            self.lock.release()
 
     def models(self):
         state = self.status()
@@ -302,9 +333,12 @@ class SharedEngine:
             if path.endswith('/unload'):
                 if key!=self.selected or self.busy:
                     raise RuntimeError('Модель занята или выбор изменился.')
-                self.stop()
+                self.release('manual')
             else:
+                if key != self.selected and self.in_use():
+                    raise RuntimeError('Дождитесь завершения ответа и подготовки контекста.')
                 self.load(key, probe=True)
+                self.memory.touch()
             return {'ok':True,'model':key}
         finally:
             self.lock.release()
@@ -425,7 +459,6 @@ def serve_shared(bridge, port):
                 if not isinstance(body,dict):
                     raise ValueError('Ожидается JSON-объект.')
                 if path.startswith('/api/models/'):
-                    db.prefill.cancel()
                     return self.json(200,engine.change(path,body))
                 wait_start=time.perf_counter()
                 with engine.lock:
@@ -470,6 +503,7 @@ def serve_shared(bridge, port):
                             db.prefill.cancel()
                             turn[0] += 1
                         engine.load(key)
+                        engine.memory.touch()
                         if chat:
                             engine.answering += 1
                     ticket = turn[0]
@@ -570,6 +604,8 @@ def serve_shared(bridge, port):
                 finally:
                     with engine.lock:
                         engine.busy-=1
+                        if not preview:
+                            engine.memory.touch()
                         if chat and not preview:
                             engine.answering-=1
             except (ConnectionResetError,BrokenPipeError,ConnectionAbortedError):
@@ -588,10 +624,13 @@ def serve_shared(bridge, port):
         db.background = Background(db)
         db.prefill = Prefill(db,local_json,read_prefix,available,CONTEXT,telemetry=gpu.snapshot)
         db.prefill.search=HistorySearch()
+        engine.prefill=db.prefill
+        engine.memory.start(engine)
         gpu.thread.start()
         try:
             server.serve_forever()
         finally:
+            engine.memory.close()
             gpu.close()
             db.prefill.close()
             db.background.close()

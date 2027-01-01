@@ -41,6 +41,9 @@ def warm():
     h=health()
     if h.get("busy") or h.get("status")!="unloaded":
         return
+    if h.get("memory_policy", {}).get("vmware"):
+        logging.info("Preload deferred until first request (VMware running)")
+        return
     if policy(sample())=="cooling":
         logging.info("Preload deferred until first request (GPU busy)")
         return

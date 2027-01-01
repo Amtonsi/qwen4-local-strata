@@ -21,6 +21,7 @@ jobs:
       - run: python -B -X utf8 -m unittest discover -s qwen4-upgrade -p "test_*.py"
       - run: python -B -X utf8 -m unittest discover -s Qwen4DownloadWidget
       - run: ./tools/build-widget.ps1
+      - run: ./tools/check-widget-memory.ps1
       - run: python -B -X utf8 tools/smoke.py
       - run: ./tools/package.ps1
   sputnik:

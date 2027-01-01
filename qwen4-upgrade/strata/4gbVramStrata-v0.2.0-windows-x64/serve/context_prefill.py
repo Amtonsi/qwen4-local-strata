@@ -43,8 +43,15 @@ class Prefill:
         self.stage = 'idle'
         self.done = self.total = 0
         self.closed = False
+        self.running = False
         self.thread = threading.Thread(target=self.run, daemon=True, name='strata-prefill')
         self.thread.start()
+
+    def is_busy(self):
+        # Cancellation invalidates a ticket immediately, but an HTTP batch can
+        # still be in flight until build() returns.
+        with self.guard:
+            return self.running or self.pending is not None
 
     def cancel(self, sid=None):
         if sid and getattr(self,'search',None):
@@ -92,6 +99,7 @@ class Prefill:
                 if self.closed:
                     return
                 job, self.pending = self.pending, None
+                self.running = True
             epoch, key, history = job
             try:
                 stage = self.build(epoch, key, history)
@@ -99,11 +107,12 @@ class Prefill:
                 LOG.warning('History prefill skipped (%s)',type(exc).__name__)
                 stage = 'idle'
             with self.guard:
+                self.running = False
                 if self.epoch == epoch:
                     self.stage = stage
                     if stage == 'idle':
                         self.target = None
-                    self.guard.notify_all()
+                self.guard.notify_all()
             del job, history
 
     def cool(self, epoch):
