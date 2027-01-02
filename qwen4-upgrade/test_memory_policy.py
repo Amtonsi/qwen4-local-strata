@@ -20,6 +20,8 @@ class MemoryTests(TestCase):
         self.load(engine.selected)
 
     def load(self, key, **_):
+        if _.get('prefix') == 'prepare' and not self.engine.awaiting_chat.is_set():
+            self.engine.startup = {'prefix_tokens':rt.prepare_prefix(rt.backend_post)}
         self.engine.process = mock.Mock()
         self.engine.process.poll.return_value = None
         self.engine.state = "loaded"
@@ -134,7 +136,7 @@ class MemoryTests(TestCase):
             self.now = 9
             self.assertTrue(e.prepare({})["ok"])
             self.assertEqual(e.memory.snapshot()["idle_seconds"], 9)
-            load.assert_called_once_with(key)
+            load.assert_called_once_with(key, prefix='prepare')
             warm.assert_called_once()
 
     def test_prepare_respects_opt_out_memory_and_pending_requests(self):
@@ -159,6 +161,18 @@ class MemoryTests(TestCase):
             e.busy = 0
             self.assertTrue(e.prepare({})["ok"])
             warm.assert_not_called()
+
+    def test_chat_admission_does_not_lose_another_waiter(self):
+        e = self.engine
+        e.release('manual')
+        with e.admit(True):
+            with e.admit(True):
+                self.assertEqual(e.pending_count, 2)
+            self.assertTrue(e.awaiting_chat.is_set())
+            with mock.patch.object(e, 'load') as start:
+                self.assertFalse(e.prepare({})['ok'])
+                start.assert_not_called()
+        self.assertFalse(e.awaiting_chat.is_set())
 
     def test_startup_prefix_has_only_public_instructions(self):
         from serve.russian import DEFAULT_CHAT

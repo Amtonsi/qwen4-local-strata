@@ -171,3 +171,11 @@
 ## Повторный запуск после выгрузки
 
 В [отчёте о повторной загрузке](RELOAD.md) собраны ссылки на исходники llama.cpp версии b13468, измерения и способ повторить их. [Источники русского интерфейса](../pets/sputnik/SOURCES.md#русский-интерфейс-и-подключение) включают каталог питомцев и справку Tauri.
+
+
+### Повторная загрузка с сохранённой системной инструкцией
+
+- В [llama.cpp b13468](https://github.com/ggml-org/llama.cpp/tree/b13468) использовал [интерфейс сохранения и восстановления слотов](https://github.com/ggml-org/llama.cpp/blob/b13468/tools/server/README.md#L1205-L1241), [код контрольных точек и MTP](https://github.com/ggml-org/llama.cpp/blob/b13468/tools/server/server-context.cpp) и [настройки потоков и ожидания](https://github.com/ggml-org/llama.cpp/blob/b13468/tools/server/README.md#L30-L44).
+- Сравнение режимов загрузки и экспертов опирается на [описание MoE cache](https://github.com/ggml-org/llama.cpp/blob/b13468/docs/moe-cache.md), [реализацию чтения с диска](https://github.com/ggml-org/llama.cpp/blob/b13468/src/llama-moe-cache.cpp), [CUDA](https://github.com/ggml-org/llama.cpp/blob/b13468/ggml/src/ggml-cuda/ggml-cuda.cu) и [модель Qwen4](https://github.com/ggml-org/llama.cpp/blob/b13468/src/models/qwen4exp.cpp).
+- Измерение загрузки процессора использует [GetSystemTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes). Для локального снимка применены [временный каталог](https://docs.python.org/3/library/tempfile.html#tempfile.TemporaryDirectory), [жёсткая ссылка](https://docs.python.org/3/library/os.html#os.link), [замена файла](https://docs.python.org/3/library/os.html#os.replace) и [проверка SHA-256](https://docs.python.org/3/library/hashlib.html#hashlib.file_digest).
+- [Код снимка](../qwen4-upgrade/strata/4gbVramStrata-v0.2.0-windows-x64/serve/public_prefix.py), [сценарий замера](../tools/check-reload.py), [результаты](RELOAD.md).

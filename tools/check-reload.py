@@ -81,6 +81,9 @@ def main():
         mode = "prepared" if args.prepare else "unloaded"
         row[mode] = measure(key, "Вычисли 37 плюс 5. Ответь только числом.")
         row["elapsed_s"] = round(time.perf_counter()-start, 3)
+        ready = request("/health")
+        if ready.get("startup"):
+            row.update(startup=ready["startup"], compute=ready.get("compute"))
         row["resident"] = measure(key, "Вычисли 31 плюс 8. Ответь только числом.")
         print(json.dumps(row, ensure_ascii=False), flush=True)
         if row[mode]["answer"] != "42" or row["resident"]["answer"] != "39":

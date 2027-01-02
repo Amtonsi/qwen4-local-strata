@@ -1,0 +1,329 @@
+{
+  "baseline": "66562f30fa3a704edb0099d92e5b62648588f1ce",
+  "model": "Qwen4-35B-A3B-Heretic-IQ3_XXS",
+  "runtime": "llama.cpp b13468",
+  "context": 8192,
+  "hardware": "Windows / RTX 3050 Ti Laptop 4 GiB / RAM 32 GiB",
+  "file_cache_cleared": false,
+  "process_exited_between_samples": true,
+  "metric": "Seconds to first nonblank SSE delta.content. prepare_s is additional. Startup details are milliseconds.",
+  "paired_runs_in_order": [
+    {
+      "version": "66562f3",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "unloaded": {
+        "first_s": 8.875,
+        "total_s": 9.032,
+        "answer": "42"
+      },
+      "elapsed_s": 9.032,
+      "resident": {
+        "first_s": 0.898,
+        "total_s": 1.021,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "new",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "unloaded": {
+        "first_s": 6.211,
+        "total_s": 6.409,
+        "answer": "42"
+      },
+      "elapsed_s": 6.409,
+      "startup": {
+        "load_ms": 4373.07,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 267.1,
+        "prefix_ms": 272.82
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.788,
+        "total_s": 0.906,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "new",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "prefix_tokens": 67,
+      "prepare_s": 5.177,
+      "prepared": {
+        "first_s": 1.305,
+        "total_s": 1.595,
+        "answer": "42"
+      },
+      "elapsed_s": 6.772,
+      "startup": {
+        "load_ms": 4283.91,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 235.41,
+        "replayed": 4,
+        "prefix_ms": 885.97
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 1.302,
+        "total_s": 1.426,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "66562f3",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "prefix_tokens": 67,
+      "prepare_s": 8.417,
+      "prepared": {
+        "first_s": 0.791,
+        "total_s": 0.924,
+        "answer": "42"
+      },
+      "elapsed_s": 9.342,
+      "resident": {
+        "first_s": 0.759,
+        "total_s": 0.891,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "66562f3",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "prefix_tokens": 67,
+      "prepare_s": 8.124,
+      "prepared": {
+        "first_s": 0.898,
+        "total_s": 1.034,
+        "answer": "42"
+      },
+      "elapsed_s": 9.159,
+      "resident": {
+        "first_s": 0.809,
+        "total_s": 0.946,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "new",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "prefix_tokens": 67,
+      "prepare_s": 5.554,
+      "prepared": {
+        "first_s": 1.418,
+        "total_s": 1.614,
+        "answer": "42"
+      },
+      "elapsed_s": 7.169,
+      "startup": {
+        "load_ms": 4553.02,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 249.58,
+        "replayed": 4,
+        "prefix_ms": 992.84
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.933,
+        "total_s": 1.08,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "new",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "unloaded": {
+        "first_s": 7.771,
+        "total_s": 7.945,
+        "answer": "42"
+      },
+      "elapsed_s": 7.945,
+      "startup": {
+        "load_ms": 5591.29,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 240.77,
+        "prefix_ms": 258.59
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.808,
+        "total_s": 0.963,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "66562f3",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "unloaded": {
+        "first_s": 9.221,
+        "total_s": 9.398,
+        "answer": "42"
+      },
+      "elapsed_s": 9.398,
+      "resident": {
+        "first_s": 0.879,
+        "total_s": 1.026,
+        "answer": "39"
+      }
+    }
+  ],
+  "installed_in_order": [
+    {
+      "version": "installed",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "prefix_tokens": 67,
+      "prepare_s": 7.253,
+      "prepared": {
+        "first_s": 0.871,
+        "total_s": 1.0,
+        "answer": "42"
+      },
+      "elapsed_s": 8.253,
+      "startup": {
+        "load_ms": 4701.55,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "saved",
+        "prefix_tokens": 67,
+        "prefix_ms": 2525.23
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.715,
+        "total_s": 0.826,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "installed",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "unloaded": {
+        "first_s": 6.352,
+        "total_s": 6.488,
+        "answer": "42"
+      },
+      "elapsed_s": 6.488,
+      "startup": {
+        "load_ms": 4566.95,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 210.08,
+        "prefix_ms": 214.35
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.724,
+        "total_s": 0.831,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "installed",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "prefix_tokens": 67,
+      "prepare_s": 5.6,
+      "prepared": {
+        "first_s": 0.999,
+        "total_s": 1.133,
+        "answer": "42"
+      },
+      "elapsed_s": 6.733,
+      "startup": {
+        "load_ms": 4801.67,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 218.88,
+        "replayed": 4,
+        "prefix_ms": 777.86
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.729,
+        "total_s": 0.841,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "installed",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "prefix_tokens": 67,
+      "prepare_s": 5.552,
+      "prepared": {
+        "first_s": 0.979,
+        "total_s": 1.118,
+        "answer": "42"
+      },
+      "elapsed_s": 6.67,
+      "startup": {
+        "load_ms": 4766.45,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 218.04,
+        "replayed": 4,
+        "prefix_ms": 780.58
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.722,
+        "total_s": 0.835,
+        "answer": "39"
+      }
+    },
+    {
+      "version": "installed",
+      "model": "qwen4-heretic",
+      "vmware": false,
+      "unloaded": {
+        "first_s": 5.772,
+        "total_s": 5.908,
+        "answer": "42"
+      },
+      "elapsed_s": 5.908,
+      "startup": {
+        "load_ms": 4191.68,
+        "mode": "mmap",
+        "threads": 6,
+        "slot": "restored",
+        "prefix_tokens": 67,
+        "restore_ms": 215.13,
+        "prefix_ms": 248.16
+      },
+      "compute": "resident",
+      "resident": {
+        "first_s": 0.679,
+        "total_s": 0.791,
+        "answer": "39"
+      }
+    }
+  ]
+}

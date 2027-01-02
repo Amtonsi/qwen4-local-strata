@@ -1,4 +1,5 @@
 """One local llama.cpp process shared by Strata, the tray and QwenLocal."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -105,7 +106,7 @@ def probe_backend(post):
     return dict(erased=erased, ms=round((time.perf_counter()-started)*1000,2))
 
 
-def prepare_prefix(post):
+def prepare_prefix(post, slot=None, context=None, *, warm=True, waiting=None, stats=None):
     """Cache only the public default system message, never a draft or chat history."""
     from serve.russian import DEFAULT_CHAT
     mark = "__STRATA_FIRST_USER_MESSAGE__"
@@ -119,10 +120,62 @@ def prepare_prefix(post):
     tokens = post('/tokenize', dict(content=prefix, parse_special=True, add_special=False))['tokens']
     if not isinstance(tokens, list) or not 0 < len(tokens) <= 256:
         return 0
+    if slot is not None:
+        from serve.public_prefix import identity
+        key = identity(*context, tokens)
+        then = time.perf_counter()
+        if slot.restore(post, key, len(tokens)):
+            stats['slot'] = 'restored'
+            stats['restore_ms'] = round((time.perf_counter() - then)*1000, 2)
+            if warm and (waiting is None or not waiting.is_set()):
+                # b13468 reuses the saved checkpoint for this exact prefix.
+                # Exercise the cold graph only during typing, never on a direct hit.
+                result = post('/completion', dict(prompt=tokens, n_predict=1, id_slot=0,
+                              cache_prompt=True, temperature=0, stream=False))
+                stats['replayed'] = result.get('timings', {}).get('prompt_n')
+            return len(tokens)
+    if not warm or (waiting is not None and waiting.is_set()):
+        return 0
     # Same protocol as background history prefill. Never expose the generated token.
     post('/completion', dict(prompt=tokens, n_predict=1, id_slot=0,
                              cache_prompt=True, temperature=0, stream=False))
+    if slot is not None and (waiting is None or not waiting.is_set()):
+        try:
+            if slot.save(post, key, len(tokens)):
+                stats['slot'] = 'saved'
+        except (OSError, ValueError, AttributeError):
+            pass
     return len(tokens)
+
+
+def cpu_times():
+    # GetSystemTimes includes idle ticks in kernel time.
+    import ctypes
+    idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))
+    if ctypes.windll.kernel32.GetSystemTimes(
+            ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        return idle.value, kernel.value + user.value
+
+
+def saturated(first, last):
+    if not first or not last:
+        return False
+    idle, total = last[0]-first[0], last[1]-first[1]
+    return total > 0 and 0 <= idle * 10 <= total
+
+
+def reload_profile(key, profile):
+    return (key == 'qwen4-heretic' and not profile.get('vision') and
+            Path(profile['weights']).name == 'Qwen4-35B-A3B-Heretic-IQ3_XXS.gguf')
+
+
+def default_prompt(body):
+    from serve.russian import DEFAULT_CHAT
+    msgs = body.get('messages', [])
+    return (not body.get('tools') and not body.get('chat_template_kwargs')
+            and body.get('cache_prompt') is not False and len(msgs) == 2
+            and msgs[0].get('role') == 'system' and msgs[0].get('content') == DEFAULT_CHAT
+            and msgs[1].get('role') == 'user')
 
 
 class SharedEngine:
@@ -138,6 +191,9 @@ class SharedEngine:
         self.busy = 0
         self.memory = MemoryPolicy()
         self.awaiting_chat = threading.Event()
+        self.pending_lock = threading.Lock()
+        self.pending_count = 0
+        self.startup = {}
         self.prefill = None
         self.mtp = False
         self.checkpoints = False
@@ -149,6 +205,24 @@ class SharedEngine:
         info = win32job.QueryInformationJobObject(self.job, cls)
         info['BasicLimitInformation']['LimitFlags'] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         win32job.SetInformationJobObject(self.job, cls, info)
+
+    @contextmanager
+    def admit(self, chat):
+        # Announce before waiting for the engine. A new prepare cannot erase
+        # this signal, even with multiple chat requests waiting on the same load.
+        if chat:
+            with self.pending_lock:
+                self.pending_count += 1
+                self.awaiting_chat.set()
+        try:
+            with self.lock:
+                yield
+        finally:
+            if chat:
+                with self.pending_lock:
+                    self.pending_count -= 1
+                    if not self.pending_count:
+                        self.awaiting_chat.clear()
 
     def status(self):
         process = self.process
@@ -162,7 +236,7 @@ class SharedEngine:
         profile = self.profiles[self.selected]
         return dict(model=profile['label'], model_id=self.selected, compute=self.compute,
                     resume_strategy='checkpoint' if self.checkpoints else 'prefill', lookup_template=self.lookup_template,
-                    startup_probe=self.startup_probe, max_context=CONTEXT,
+                    startup_probe=self.startup_probe, startup=dict(self.startup), max_context=CONTEXT,
                     images=bool(profile.get('vision')), loaded=state == 'loaded', mtp=self.mtp and state=='loaded',
                     status='ok' if state == 'loaded' else state, error=self.error,
                     image_generation=False, api_monitor=False, api_key=False,
@@ -215,10 +289,11 @@ class SharedEngine:
         self.compute = 'stock'
         self.lookup_template = False
         self.startup_probe = None
+        self.startup = {}
         self.process = None
         self.error = ''
 
-    def load(self, key, cpu_vision=False, fast=True, mtp=True, optimize=True, probe=False):
+    def load(self, key, cpu_vision=False, fast=True, mtp=True, optimize=True, probe=False, prefix=None):
         if key not in self.profiles:
             raise ValueError('Модель отсутствует в списке Strata.')
         if self.selected == key and self.status() == 'loaded':
@@ -233,6 +308,11 @@ class SharedEngine:
         self.selected = key
         self.state = 'loading'
         plan = 'stock'
+        started = time.perf_counter()
+        quick = (fast and not probe and reload_profile(key, profile)
+                 and not CONFIG.with_name('no-fast-reload.local.flag').exists())
+        ticks = cpu_times() if quick else None
+        slot = None
         template_dir = None
         try:
             with socket.socket() as guard:
@@ -243,7 +323,7 @@ class SharedEngine:
                     '--port', str(PORT), '--device', 'CUDA0', '--fit', 'off',
                     '-c', str(CONTEXT), '-t', '5', '-tb', '6', '--parallel', '1', '--batch-size', '256',
                     '--ubatch-size', '128', '--reasoning', 'off', '--cache-ram', '256', '--ctx-checkpoints', '0' if fast else '2',
-                    '--load-mode', expert_load_mode(fast, bool(profile.get('vision'))), '--lazy-mode', 'on', '--cpu-moe', '--offline',
+                    '--load-mode', 'mmap' if quick else expert_load_mode(fast, bool(profile.get('vision'))), '--lazy-mode', 'on', '--cpu-moe', '--offline',
                     '--no-ui', '--no-warmup', '--cors-origins','http://127.0.0.1:18080']
             # RTX 3050 Ti 4 GB. Keep a small expert cache and use larger prompt batches.
             if fast:
@@ -295,6 +375,24 @@ class SharedEngine:
                 args.extend(['--mmproj', str(HOME/profile['vision']), '--image-max-tokens', '512'])
                 if cpu_vision:
                     args.append('--no-mmproj-offload')
+            if ticks:
+                # The GPU check usually already spans several CPU clock ticks.
+                remaining = .06 - (time.perf_counter() - started)
+                if remaining > 0:
+                    time.sleep(remaining)
+                if saturated(ticks, cpu_times()):
+                    args[args.index('-t') + 1] = args[args.index('-tb') + 1] = '4'
+                    args.extend(['--poll', '0', '--poll-batch', '0'])
+            cache = HOME / 'cache' / 'public-prefix'
+            use_slot = (quick and prefix and not CONFIG.with_name('no-prefix-cache.local.flag').exists()
+                        and (prefix == 'prepare' or (cache / 'prefix.json').is_file()))
+            if use_slot:
+                from serve.public_prefix import PublicSlot
+                try:
+                    slot = PublicSlot(cache)
+                    args.extend(['--slot-save-path', str(slot.path.parent)])
+                except OSError:
+                    pass
             with LOG.open('w', encoding='utf8') as log:
                 self.process = subprocess.Popen(args, cwd=ENGINE.parent, stdin=subprocess.DEVNULL,
                     stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -310,8 +408,21 @@ class SharedEngine:
                 try:
                     with HTTP.open(BASE+'/health',timeout=.25) as response:
                         if json.load(response).get('status')=='ok':
-                            if '--slot-save-path' in args:
+                            self.startup = dict(load_ms=round((time.perf_counter()-started)*1000, 2),
+                                                mode=args[args.index('--load-mode')+1],
+                                                threads=int(args[args.index('-t')+1]),
+                                                slot='none', prefix_tokens=0)
+                            if probe and '--slot-save-path' in args:
                                 self.startup_probe = probe_backend(backend_post)
+                            if slot is not None or (prefix == 'prepare' and not self.awaiting_chat.is_set()):
+                                then = time.perf_counter()
+                                try:
+                                    self.startup['prefix_tokens'] = prepare_prefix(
+                                        backend_post, slot, (ENGINE, weights, args[:-2] if slot else args),
+                                        warm=prefix == 'prepare', waiting=self.awaiting_chat, stats=self.startup)
+                                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                                    self.startup['slot'] = 'miss'
+                                self.startup['prefix_ms'] = round((time.perf_counter()-then)*1000, 2)
                             tmp=CHOICE.with_suffix('.tmp')
                             tmp.write_text(key,encoding='utf8')
                             os.replace(tmp,CHOICE)
@@ -347,6 +458,8 @@ class SharedEngine:
             self.state='failed'
             raise RuntimeError(self.error) from error
         finally:
+            if slot is not None:
+                slot.close()
             if template_dir is not None:
                 template_dir.cleanup()
 
@@ -368,18 +481,10 @@ class SharedEngine:
                     return {'ok':False}
             except (OSError, KeyError, AttributeError, win32api.error):
                 return {'ok':False}
-            self.awaiting_chat.clear()
-            self.load(self.selected)
-            cached = 0
-            if not self.awaiting_chat.is_set():
-                self.busy += 1
-                try:
-                    cached = prepare_prefix(backend_post)
-                except (OSError, ValueError, KeyError, TypeError):
-                    # Missing optional backend endpoints cannot prevent a real turn.
-                    pass
-                finally:
-                    self.busy -= 1
+            if self.awaiting_chat.is_set():
+                return {'ok':False}
+            self.load(self.selected, prefix='prepare')
+            cached = self.startup.get('prefix_tokens', 0)
             self.memory.touch()
             return {'ok':True, 'prefix_tokens':cached}
         finally:
@@ -522,10 +627,10 @@ def serve_shared(bridge, port):
                     return self.json(200,engine.prepare(body))
                 if path.startswith('/api/models/'):
                     return self.json(200,engine.change(path,body))
-                if path == '/v1/chat/completions':
-                    engine.awaiting_chat.set()
+                if path == '/api/context' and engine.status() != 'loaded':
+                    return self.json(200,dict(loaded=False,total=CONTEXT))
                 wait_start=time.perf_counter()
-                with engine.lock:
+                with engine.admit(path == '/v1/chat/completions'):
                     lock_ms=round((time.perf_counter()-wait_start)*1000,3)
                     key=engine.selected
                     requested=body.get('model')
@@ -566,7 +671,10 @@ def serve_shared(bridge, port):
                         if chat:
                             db.prefill.cancel()
                             turn[0] += 1
-                        engine.load(key)
+                        if chat and requested != 'qwen-local' and default_prompt(body):
+                            engine.load(key, prefix='restore')
+                        else:
+                            engine.load(key)
                         engine.memory.touch()
                         if chat:
                             engine.answering += 1
