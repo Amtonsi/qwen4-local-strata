@@ -1,4 +1,5 @@
 """Omit only the redundant effort header on verified short, reasoning-off lookups."""
+from functools import lru_cache
 import hashlib
 import struct
 
@@ -22,15 +23,22 @@ def wrap_header(source):
 def read_template(weights):
     """Only accept the known length-prefixed GGUF value with its original digest."""
     try:
-        with weights.open('rb') as f:
-            data = f.read(16*1024*1024)
-        if data[:4] != b'GGUF':
-            return None
-        start = data.index(MARKER)+len(MARKER)
-        size, = struct.unpack_from('<Q', data, start)
-        raw = data[start+8:start+8+size]
-        if size != len(raw) or hashlib.sha256(raw).hexdigest() != DIGEST:
-            return None
-        return wrap_header(raw.decode('utf8'))
+        info = weights.stat()
+        return _verified_template(weights, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
     except (ValueError, OSError, struct.error):
         return None
+
+
+@lru_cache(maxsize=2)
+def _verified_template(weights, device, inode, size_bytes, mtime_ns):
+    # Cache only the small validated string, not a 16 MiB buffer or a file handle.
+    with weights.open('rb') as f:
+        data = f.read(16*1024*1024)
+    if data[:4] != b'GGUF':
+        raise ValueError('unrecognized template')
+    start = data.index(MARKER)+len(MARKER)
+    size, = struct.unpack_from('<Q', data, start)
+    raw = data[start+8:start+8+size]
+    if size != len(raw) or hashlib.sha256(raw).hexdigest() != DIGEST:
+        raise ValueError('unrecognized template')
+    return wrap_header(raw.decode('utf8'))

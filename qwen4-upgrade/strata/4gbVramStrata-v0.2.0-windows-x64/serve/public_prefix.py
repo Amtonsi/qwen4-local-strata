@@ -3,7 +3,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
+import threading
 
 LIMIT = 192 * 1024**2
 NAME = 'prefix.bin'
@@ -17,6 +19,15 @@ def stamp(path):
 def digest(path):
     with path.open('rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def _file_id(path, size):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+        raise ValueError('invalid slot file')
+    # Creating a hard link changes ctime on POSIX. Compare the file ID,
+    # length and last write time, which are shared by both names.
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def identity(engine, weights, args, tokens):
@@ -45,11 +56,56 @@ class PublicSlot:
         self.path = Path(self.temp.name) / NAME
         self.saved = root / NAME
         self.meta = root / 'prefix.json'
+        self._worker = None
+        self._checked = None
+
+    def _metadata(self):
+        with self.meta.open('rb') as f:
+            data = f.read(1025)
+        if len(data) > 1024:
+            raise ValueError('oversized slot metadata')
+        meta = json.loads(data.decode('ascii'))
+        if not (isinstance(meta, dict) and isinstance(meta.get('key'), str)
+                and type(meta.get('size')) is int and 0 < meta['size'] <= LIMIT
+                and isinstance(meta.get('digest'), str) and len(meta['digest']) == 64):
+            raise ValueError('invalid slot metadata')
+        return meta
+
+    def _check(self):
+        try:
+            meta = self._metadata()
+            before = _file_id(self.saved, meta['size'])
+            value = digest(self.saved)
+            if before[1] and before == _file_id(self.saved, meta['size']):
+                self._checked = meta, before, value
+        except (OSError, ValueError, RuntimeError):
+            # Optional work only. The caller still verifies the actual link.
+            pass
+
+    def start_check(self):
+        """Hash the saved public prefix while llama-server loads its weights."""
+        if self._worker is not None:
+            return
+        try:
+            worker = threading.Thread(target=self._check, daemon=True, name='strata-slot-check')
+            worker.start()
+            self._worker = worker
+        except (OSError, RuntimeError):
+            pass
+
+    def _finish_check(self):
+        if self._worker is not None:
+            self._worker.join()
+            self._worker = None
+        checked, self._checked = self._checked, None
+        return checked
 
     def close(self):
+        self._finish_check()
         self.temp.cleanup()
 
     def save(self, post, key, count):
+        self._finish_check()
         self.path.unlink(missing_ok=True)
         result = post('/slots/0?action=save', {'filename': NAME})
         size = self.path.stat().st_size
@@ -64,18 +120,21 @@ class PublicSlot:
         return True
 
     def restore(self, post, key, count):
+        checked = self._finish_check()
         try:
-            if self.meta.stat().st_size > 1024:
-                return False
-            meta = json.loads(self.meta.read_text(encoding='ascii'))
-            if not isinstance(meta, dict) or meta.get('key') != key:
+            meta = self._metadata()
+            if meta['key'] != key:
                 return False
             # Same volume. No 135 MiB copy on each reload. Keep the master out
             # of the server directory, even while the server is accepting calls.
             os.link(self.saved, self.path)
-            size = self.path.stat().st_size
-            if not (0 < size <= LIMIT and size == meta.get('size')
-                    and digest(self.path) == meta.get('digest')):
+            size = meta['size']
+            linked = _file_id(self.path, size)
+            if checked and checked[:2] == (meta, linked):
+                value = checked[2]
+            else:
+                value = digest(self.path)
+            if value != meta['digest'] or linked != _file_id(self.path, size):
                 return False
         except (OSError, ValueError):
             return False

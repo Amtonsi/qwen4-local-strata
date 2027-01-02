@@ -33,11 +33,16 @@ class Monitor:
         self.stopped = threading.Event()
         self.last = None
         self.at = 0
+        self._recent = None
         self.thread = threading.Thread(target=self.poll,daemon=True,name="gpu-sampler")
 
     def poll(self):
         while not self.stopped.is_set():
+            started = time.monotonic()
             values = sample()
+            # Publish the timestamp and values together. The UI can keep its
+            # older reading on failure, but placement must get a fresh one.
+            self._recent = (started, values) if values else None
             if values:
                 self.last = dict(values, mode=policy(values, (self.last or {}).get("mode")=="cooling"))
                 self.at = time.monotonic()
@@ -45,6 +50,16 @@ class Monitor:
 
     def snapshot(self):
         return self.last if time.monotonic()-self.at < 9 else None
+
+    def recent(self, since=0.0):
+        """Return a GPU reading begun after the previous model exited."""
+        reading = self._recent
+        if reading is None or self.stopped.is_set():
+            return None
+        started, values = reading
+        if started < since or time.monotonic() - started >= 3:
+            return None
+        return values.copy()
 
     def close(self):
         self.stopped.set()

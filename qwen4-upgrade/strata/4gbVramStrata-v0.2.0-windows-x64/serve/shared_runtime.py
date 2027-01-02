@@ -18,6 +18,9 @@ from serve.memory_policy import MemoryPolicy
 
 HOME = Path(__file__).resolve().parents[4]
 ENGINE = HOME / 'qwen4-upgrade/staging/cuda-runtime/llama-server.exe'
+RELOAD_ENGINE = ENGINE.parent.with_name('cuda-reload-b13909') / ENGINE.name
+# Prefer normal sequential prefetch on the first load and after long absences.
+RELOAD_SECONDS = 30 * 60
 CONFIG = HOME / 'config/strata-models.json'
 CHOICE = HOME / 'config/strata-active.txt'
 LOG = HOME / 'qwen4-upgrade/strata-cuda.log'
@@ -42,8 +45,8 @@ def expert_load_mode(fast, vision=False):
     return 'mmap'
 
 
-def compute_profile(key, profile, mode):
-    # b13468 and this exact 41-block GGUF only. Never guess the layer count.
+def compute_profile(key, profile, mode, recent=None):
+    # Validated CUDA builds and this exact 41-block GGUF only.
     if (key != 'qwen4-heretic' or profile.get('vision') or mode not in ('auto','mmap') or
             Path(profile['weights']).name != 'Qwen4-35B-A3B-Heretic-IQ3_XXS.gguf'):
         return 'stock'
@@ -64,7 +67,10 @@ def compute_profile(key, profile, mode):
     if choice != 'resident':
         return 'stock'
     from serve.gpu_monitor import sample
-    gpu = sample()
+    # A previous reading near the threshold could force the wrong placement.
+    gpu = recent
+    if not gpu or gpu['total_mib'] - gpu['used_mib'] < 3650 + 128:
+        gpu = sample()
     if not gpu or gpu['total_mib'] - gpu['used_mib'] < 3650:
         return 'stock'
     return choice
@@ -193,6 +199,10 @@ class SharedEngine:
         self.awaiting_chat = threading.Event()
         self.pending_lock = threading.Lock()
         self.pending_count = 0
+        self.monitor = None
+        self.gpu_since = 0.0
+        self.last_release = None
+        self.reload_failed = False
         self.startup = {}
         self.prefill = None
         self.mtp = False
@@ -251,8 +261,20 @@ class SharedEngine:
             raise RuntimeError('Дождитесь завершения ответа и подготовки контекста.')
         if self.prefill is not None:
             self.prefill.cancel()
+        # Repeated unload on an empty bridge must not renew this timestamp.
+        loaded = self.status() == 'loaded'
         self.stop()
+        if loaded:
+            self.last_release = self.selected, time.monotonic()
         self.memory.released(reason)
+
+    def can_reload(self, key):
+        if self.reload_failed or self.last_release is None:
+            return False
+        previous, when = self.last_release
+        return (previous == key and 0 <= time.monotonic() - when < RELOAD_SECONDS
+                and RELOAD_ENGINE.is_file()
+                and not CONFIG.with_name('no-reload-engine.local.flag').exists())
 
     def release_if_idle(self):
         if not self.lock.acquire(blocking=False):
@@ -280,9 +302,11 @@ class SharedEngine:
         return {'models': items}
 
     def stop(self):
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
-            self.process.wait(timeout=20)
+        if self.process is not None:
+            if self.process.poll() is None:
+                self.process.terminate()
+                self.process.wait(timeout=20)
+            self.gpu_since = time.monotonic()
         self.state = 'unloaded'
         self.mtp = False
         self.checkpoints = False
@@ -311,6 +335,7 @@ class SharedEngine:
         started = time.perf_counter()
         quick = (fast and not probe and reload_profile(key, profile)
                  and not CONFIG.with_name('no-fast-reload.local.flag').exists())
+        binary = ENGINE
         ticks = cpu_times() if quick else None
         slot = None
         template_dir = None
@@ -333,7 +358,8 @@ class SharedEngine:
                 for option, value in [('-t','6'),('-tb','10'),('--batch-size','512'),('--ubatch-size','512')]:
                     args[args.index(option)+1] = value
                 if optimize and mtp:
-                    plan = compute_profile(key, profile, args[args.index('--load-mode')+1])
+                    recent = self.monitor.recent(self.gpu_since) if quick and self.monitor else None
+                    plan = compute_profile(key, profile, args[args.index('--load-mode')+1], recent)
                 if plan != 'stock':
                     from serve.lookup_template import read_template
                     template = read_template(weights)
@@ -383,6 +409,11 @@ class SharedEngine:
                 if saturated(ticks, cpu_times()):
                     args[args.index('-t') + 1] = args[args.index('-tb') + 1] = '4'
                     args.extend(['--poll', '0', '--poll-batch', '0'])
+            # b13909 skips synchronous mmap prefetch of CPU MoE experts.
+            # Only use it on a recent repeat with verified RAM and VRAM headroom.
+            if quick and plan == 'resident' and self.can_reload(key):
+                binary = RELOAD_ENGINE
+                args[0] = str(binary)
             cache = HOME / 'cache' / 'public-prefix'
             use_slot = (quick and prefix and not CONFIG.with_name('no-prefix-cache.local.flag').exists()
                         and (prefix == 'prepare' or (cache / 'prefix.json').is_file()))
@@ -390,11 +421,13 @@ class SharedEngine:
                 from serve.public_prefix import PublicSlot
                 try:
                     slot = PublicSlot(cache)
+                    slot.start_check()
                     args.extend(['--slot-save-path', str(slot.path.parent)])
                 except OSError:
                     pass
+            launch = time.perf_counter()
             with LOG.open('w', encoding='utf8') as log:
-                self.process = subprocess.Popen(args, cwd=ENGINE.parent, stdin=subprocess.DEVNULL,
+                self.process = subprocess.Popen(args, cwd=binary.parent, stdin=subprocess.DEVNULL,
                     stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
             handle = win32api.OpenProcess(0x101, False, self.process.pid)
             try:
@@ -409,6 +442,8 @@ class SharedEngine:
                     with HTTP.open(BASE+'/health',timeout=.25) as response:
                         if json.load(response).get('status')=='ok':
                             self.startup = dict(load_ms=round((time.perf_counter()-started)*1000, 2),
+                                                setup_ms=round((launch-started)*1000, 2),
+                                                runtime='b13909' if binary == RELOAD_ENGINE else 'base',
                                                 mode=args[args.index('--load-mode')+1],
                                                 threads=int(args[args.index('-t')+1]),
                                                 slot='none', prefix_tokens=0)
@@ -418,7 +453,7 @@ class SharedEngine:
                                 then = time.perf_counter()
                                 try:
                                     self.startup['prefix_tokens'] = prepare_prefix(
-                                        backend_post, slot, (ENGINE, weights, args[:-2] if slot else args),
+                                        backend_post, slot, (binary, weights, args[:-2] if slot else args),
                                         warm=prefix == 'prepare', waiting=self.awaiting_chat, stats=self.startup)
                                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                                     self.startup['slot'] = 'miss'
@@ -438,6 +473,13 @@ class SharedEngine:
             raise TimeoutError('Загрузка модели превысила 240 с.')
         except Exception as error:
             self.stop()
+            if binary == RELOAD_ENGINE and isinstance(error, (OSError, RuntimeError, subprocess.SubprocessError)):
+                # One attempt per bridge lifetime on a broken optional install.
+                self.reload_failed = True
+                if LOG.exists():
+                    LOG.with_suffix('.reload-failure.log').write_bytes(LOG.read_bytes())
+                return self.load(key, cpu_vision=cpu_vision, fast=fast, mtp=mtp,
+                                 optimize=optimize, probe=probe, prefix=prefix)
             if plan != 'stock' and isinstance(error, (RuntimeError, TimeoutError)):
                 if LOG.exists():
                     LOG.with_suffix('.resident-failure.log').write_bytes(LOG.read_bytes())
@@ -562,6 +604,7 @@ def serve_shared(bridge, port):
     from serve.context_prefill import Prefill
     from serve.gpu_monitor import Monitor
     gpu=Monitor()
+    engine.monitor = gpu
     from serve.context_search import HistorySearch
     engine.answering = 0
     turn = [0]
